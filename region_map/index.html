@@ -1,0 +1,129 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; font-family: sans-serif; }
+  #map { width: 100%; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+// A small Streamlit component (no build step needed). Streamlit sends the map figure in
+// "streamlit:render" messages with args {fig, all_box, height, plotly_url, hover_outline};
+// this page tells Streamlit it's ready and how tall it is. The map is only redrawn when
+// the figure changes, so the user's zoom survives other reruns of the page.
+
+const el = document.getElementById("map");
+let lastFig = null;          // the figure currently drawn (as a JSON string)
+let ARGS = null;
+
+function send(type, data) {
+  window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
+}
+
+function loadPlotly(url) {
+  return new Promise(resolve => {
+    if (window.Plotly) return resolve();
+    const s = document.createElement("script");
+    s.src = url; s.onload = resolve;
+    document.head.appendChild(s);
+  });
+}
+
+const isDots = t => t.type === "scattergeo" && t.mode === "markers";
+
+// ---- Opening view: fit the region to the frame's shape; stop zooming out at all four regions
+function fitFrame(layout, height, allBox) {
+  const geo = layout.geo, m = layout.margin || {};
+  const aspect = (el.clientWidth - (m.l || 0) - (m.r || 0)) / (height - (m.t || 0) - (m.b || 0));
+  const toFrame = (lon, lat) => {
+    const midLon = (lon[0] + lon[1]) / 2, midLat = (lat[0] + lat[1]) / 2;
+    const k = Math.cos(midLat * Math.PI / 180);          // a degree of longitude is shorter up north
+    let w = (lon[1] - lon[0]) * k, h = lat[1] - lat[0];
+    if (w / h < aspect) w = h * aspect; else h = w / aspect;
+    return { lon: [midLon - w / k / 2, midLon + w / k / 2], lat: [midLat - h / 2, midLat + h / 2], h: h };
+  };
+  const view = toFrame(geo.lonaxis.range, geo.lataxis.range);
+  const all = toFrame(allBox.lon, allBox.lat);
+  geo.lonaxis.range = view.lon;
+  geo.lataxis.range = view.lat;
+  geo.projection.minscale = Math.min(1, view.h / all.h);    // 1 on "All regions": no zooming out
+}
+
+// ---- Hover outline, done on the SVG directly. (Plotly.restyle would redraw the whole map
+// on every hover, which made dragging and zooming slow.)
+let lit = null;
+function dotNode(curve, point) {
+  const geoTraces = el.data.map((t, i) => (t.type === "scattergeo" ? i : -1)).filter(i => i >= 0);
+  const groups = el.querySelectorAll(".scatterlayer .trace.scattergeo");
+  const g = groups[geoTraces.indexOf(curve)];
+  return g ? g.querySelectorAll("path.point")[point] : null;
+}
+function unlight() {
+  if (!lit) return;
+  lit.node.style.stroke = lit.stroke; lit.node.style.strokeWidth = lit.width;
+  lit.node.setAttribute("transform", (lit.node.getAttribute("transform") || "").replace(/ scale\([^)]*\)/, ""));
+  lit = null;
+}
+function light(curve, point) {
+  unlight();
+  const node = dotNode(curve, point);
+  if (!node) return;
+  lit = { node: node, stroke: node.style.stroke, width: node.style.strokeWidth };
+  node.style.stroke = ARGS.hover_outline.color;
+  node.style.strokeWidth = ARGS.hover_outline.width + "px";
+  node.setAttribute("transform", (node.getAttribute("transform") || "") + " scale(" + ARGS.hover_outline.grow + ")");
+}
+
+function draw(args) {
+  const fig = JSON.parse(args.fig);
+  fitFrame(fig.layout, args.height, args.all_box);
+  fig.layout.height = args.height;
+  const config = {
+    displayModeBar: true, displaylogo: false, responsive: true,
+    scrollZoom: true, doubleClick: false,
+    modeBarButtons: [["zoomInGeo", "zoomOutGeo", "resetGeo"]],
+  };
+  if (args.topojson_url) config.topojsonURL = args.topojson_url;
+  lit = null;
+  Plotly.purge(el);                            // a fresh plot, so the reset button returns to this view
+  Plotly.newPlot(el, fig.data, fig.layout, config).then(() => {
+
+    el.on("plotly_hover", ev => {
+      const p = ev.points[0];
+      if (isDots(el.data[p.curveNumber])) light(p.curveNumber, p.pointNumber); else unlight();
+    });
+    el.on("plotly_unhover", unlight);
+
+    // Fully zoomed out: snap to the four-region view, so all of it is in the frame
+    let snapping = false;
+    el.on("plotly_relayout", () => {
+      unlight();
+      const g = el._fullLayout.geo, box = ARGS.all_box;
+      if (snapping || g.projection.scale > g.projection.minscale * 1.02) return;
+      const lon = (box.lon[0] + box.lon[1]) / 2, lat = (box.lat[0] + box.lat[1]) / 2;
+      if (Math.abs(g.center.lon - lon) < 0.05 && Math.abs(g.center.lat - lat) < 0.05) return;
+      snapping = true;
+      Plotly.relayout(el, { "geo.center.lon": lon, "geo.center.lat": lat, "geo.projection.rotation.lon": lon })
+        .then(() => { snapping = false; });
+    });
+  });
+}
+
+function render(args) {
+  ARGS = args;
+  send("streamlit:setFrameHeight", { height: args.height });
+  if (args.fig === lastFig) return;          // same map as before: keep the user's zoom
+  lastFig = args.fig;
+  loadPlotly(args.plotly_url).then(() => draw(args));
+}
+
+window.addEventListener("message", ev => {
+  if (ev.data && ev.data.type === "streamlit:render") render(ev.data.args);
+});
+send("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>

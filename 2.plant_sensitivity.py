@@ -28,6 +28,14 @@ FLOWERS_CSV = DATA_DIR / "combined_phenology_npn.csv"    # USA-NPN individual ph
 
 SPRING_MONTHS = [3, 4, 5, 6]         # March–June, the same "spring" as page 1
 
+# For the equation strip's first box (ΔT), worked out exactly as on page 1
+BASELINE_YEARS = (1950, 1979)        # the "before" springs
+FLOWER_YEARS = (2009, 2025)          # the years with flower records
+MIN_FLOWER_YEARS = 10                # a site needs this many springs in FLOWER_YEARS to count toward ΔT
+BASELINE_LABEL = f"{BASELINE_YEARS[0]}–{BASELINE_YEARS[1]}"
+FLOWER_LABEL = f"{FLOWER_YEARS[0]}–{FLOWER_YEARS[1]}"
+NEXT_PAGE = "pages/3_Keeping_pace.py"   # the "next" link at the bottom (path from the app's main folder)
+
 # Each species: display name, which NPN phenophases count as "first bloom", and which
 # months' temperature to use. All use March–June; give a species its own list to change it.
 # The keys must match Common_Name in the flower file exactly (including capitals).
@@ -38,18 +46,12 @@ SPECIES = {
         phenophases=["Open flowers (lilac)", "First bloom (historic eastern lilac)", "First bloom (historic western lilac)"],
         months=SPRING_MONTHS,
     ),
-    "Arnold Red honeysuckle": dict(
-        label="Arnold Red honeysuckle",
-        phenophases=["Open flowers (honeysuckle)", "First bloom (historic honeysuckle)"],
-        months=SPRING_MONTHS,
-    ),
     "red maple":              dict(label="Red maple",              phenophases=OPEN, months=SPRING_MONTHS),
     "flowering dogwood":      dict(label="Flowering dogwood",      phenophases=OPEN, months=SPRING_MONTHS),
     "eastern redbud":         dict(label="Eastern redbud",         phenophases=OPEN, months=SPRING_MONTHS),
     "northern red oak":       dict(label="Northern red oak",       phenophases=OPEN, months=SPRING_MONTHS),
     "black cherry":           dict(label="Black cherry",           phenophases=OPEN, months=SPRING_MONTHS),
     "forsythia":              dict(label="Forsythia",              phenophases=OPEN, months=SPRING_MONTHS),
-    "quaking aspen":          dict(label="Quaking aspen",          phenophases=OPEN, months=SPRING_MONTHS),
     "silver maple":           dict(label="Silver maple",           phenophases=OPEN, months=SPRING_MONTHS),
     "American beech":         dict(label="American beech",         phenophases=OPEN, months=SPRING_MONTHS),
 }
@@ -59,19 +61,15 @@ MIN_SITES_FOR_ESTIMATE = 3   # fewer sites than this: no estimate is shown
 AXIS_LIMIT_DAYS = 45         # scatter: y axis runs ±45 days (points beyond are clipped to the edge)
 AXIS_LIMIT_F = 6.0           # scatter: x axis runs ±6 °F
 
-# NOAA NCEI U.S. climate regions (same as page 1)
+# The four NOAA NCEI U.S. climate regions with most of the flower data (same as page 1).
+# Sites in any other state are left out of the page.
 REGIONS = {
-    "Northwest": ["WA", "OR", "ID"],
-    "West": ["CA", "NV"],
-    "Southwest": ["AZ", "NM", "UT", "CO"],
-    "Northern Rockies & Plains": ["MT", "WY", "ND", "SD", "NE"],
     "Upper Midwest": ["MN", "WI", "MI", "IA"],
     "Ohio Valley": ["IL", "IN", "OH", "KY", "TN", "WV", "MO"],
-    "South": ["KS", "OK", "TX", "AR", "LA", "MS"],
-    "Southeast": ["AL", "GA", "FL", "SC", "NC", "VA"],
     "Northeast": ["ME", "NH", "VT", "NY", "MA", "RI", "CT", "NJ", "PA", "DE", "MD", "DC"],
+    "Southeast": ["AL", "GA", "FL", "SC", "NC", "VA"],
 }
-ALL = "All regions"
+ALL = "All regions"                  # all four regions together
 STATE_TO_REGION = {state: region for region, states in REGIONS.items() for state in states}
 
 # Look
@@ -139,6 +137,7 @@ def load_site_years() -> pd.DataFrame:
     df["bloom_diff_days"] = df["bloom_doy"] - df["site_mean_bloom_doy"]
 
     df["Region"] = df["State"].map(STATE_TO_REGION)
+    df = df.dropna(subset=["Region"])               # only the four regions
     df["label"] = df["species"].map(lambda s: SPECIES[s]["label"])
     return df.reset_index(drop=True)
 
@@ -167,6 +166,38 @@ def sensitivity(d: pd.DataFrame) -> dict | None:
     )
 
 
+@st.cache_data
+def load_region_delta_t() -> dict:
+    """ΔT for each region and for all four together, the same way page 1 works it out.
+
+    Per site: its average spring (March–June) temperature in FLOWER_YEARS minus its own
+    BASELINE_YEARS average, for sites with one of our species in one of the four regions.
+    Then the average over a region's sites. Returns {region: (ΔT in °F, number of sites)}.
+    """
+    temps = pd.read_csv(TEMPERATURE_CSV, usecols=["Name", "Year", "Month", "tmean_F"])
+    temps["Site_ID"] = temps["Name"].str[1:].astype(int)
+    spring = (
+        temps[temps["Month"].isin(SPRING_MONTHS)]
+        .groupby(["Site_ID", "Year"])["tmean_F"].agg(["mean", "count"]).reset_index()
+    )
+    spring = spring[spring["count"] == len(SPRING_MONTHS)]
+    base = spring[spring["Year"].between(*BASELINE_YEARS)].groupby("Site_ID")["mean"].mean()
+    recent = spring[spring["Year"].between(*FLOWER_YEARS)].groupby("Site_ID")["mean"].agg(["mean", "count"])
+    recent = recent[recent["count"] >= MIN_FLOWER_YEARS]
+    site_dt = (recent["mean"] - base).dropna().rename("dt").reset_index()
+
+    flowers = pd.read_csv(FLOWERS_CSV, usecols=["Site_ID", "State", "Common_Name"])
+    sites = flowers[flowers["Common_Name"].isin(SPECIES)].drop_duplicates("Site_ID")[["Site_ID", "State"]]
+    site_dt = site_dt.merge(sites, on="Site_ID")
+    site_dt["Region"] = site_dt["State"].map(STATE_TO_REGION)
+    site_dt = site_dt.dropna(subset=["Region"])
+
+    out = {ALL: (site_dt["dt"].mean(), len(site_dt))}
+    for r, g in site_dt.groupby("Region"):
+        out[r] = (g["dt"].mean(), len(g))
+    return out
+
+
 def doy_to_date(doy: float) -> str:
     """Day of year -> 'May 7' (using a non-leap year)."""
     d = date(2025, 1, 1) + timedelta(days=int(round(doy)) - 1)
@@ -179,14 +210,124 @@ def months_label(months: list[int]) -> str:
 
 
 # --------------------------------------------------------------------------
+# Equation strip and next-page link (same look as page 1)
+# --------------------------------------------------------------------------
+EQUATION_CSS = """
+<style>
+.eq { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: stretch;
+      border: 1px solid #E1E5E1; border-radius: 14px; padding: 10px 12px; background: #FFFFFF; }
+.eq-box { border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+.eq-on { border: 2px solid #16201B; }
+.eq-done { border: 1px solid #E1E5E1; background: #F5F6F3; }
+.eq-todo { border: 1px dashed #CBD2CD; background: #F5F6F3; opacity: 0.8; }
+.eq-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #5B6660; }
+.eq-on .eq-lab { color: #2E7D4F; }
+.eq-v { font-size: 1.6rem; font-weight: 700; line-height: 1.2; color: #16201B; }
+.eq-cap { font-size: 0.82rem; color: #4A554F; }
+.eq-op { display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: #7A847E; }
+/* Keep the equation strip pinned below Streamlit's top bar while the page scrolls */
+div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > .st-key-equation),
+div[data-testid="stLayoutWrapper"]:has(> .st-key-equation),
+.st-key-equation { position: sticky; top: 3.75rem; z-index: 999; background: #FFFFFF; }
+.st-key-equation { padding: 6px 0 8px; }
+.next { display: flex; flex-direction: column; gap: 4px; background: #16201B; color: #FFFFFF;
+        border-radius: 14px; padding: 16px 22px; margin-top: 8px; }
+.next-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #A3CDB0; }
+.next-q { font-size: 1.05rem; line-height: 1.5; }
+</style>
+"""
+
+
+def signed(value: float, decimals: int = 1) -> str:
+    rounded = round(value, decimals)
+    return f"{0:.{decimals}f}" if rounded == 0 else f"{rounded:+.{decimals}f}"
+
+
+def equation_html(dt: float, dt_sites: int, region: str, species_label: str, res: dict | None) -> str:
+    """Page 1's ΔT filled in, this page's sensitivity highlighted, and the result still to come."""
+    where = "the four regions" if region == ALL else f"the {region}"
+    if res is None:
+        sens_v, sens_cap = "n/a", f"Not enough {species_label.lower()} sites in {where}"
+    else:
+        sens_v = f"{res['days_per_F']:.1f} days per °F"
+        sens_cap = (f"{species_label} in {where} ({res['n_sites']} sites; "
+                    f"95% range {res['low']:.1f} to {res['high']:.1f})")
+    return f"""
+<div class="eq" role="group" aria-label="The equation this site builds">
+  <div class="eq-box eq-done">
+    <span class="eq-lab">1 · Climate clock: ΔT</span>
+    <span class="eq-v">{signed(dt, 1)} °F</span>
+    <span class="eq-cap">Spring {FLOWER_LABEL} vs {BASELINE_LABEL}, {where} · from page 1</span>
+  </div>
+  <span class="eq-op" aria-hidden="true">×</span>
+  <div class="eq-box eq-on">
+    <span class="eq-lab">2 · Plant clock: sensitivity</span>
+    <span class="eq-v">{sens_v}</span>
+    <span class="eq-cap">{sens_cap}</span>
+  </div>
+  <span class="eq-op" aria-hidden="true">=</span>
+  <div class="eq-box eq-todo">
+    <span class="eq-lab">3 · Bloom shift</span>
+    <span class="eq-v">? days earlier</span>
+    <span class="eq-cap">Blooms now vs a {BASELINE_LABEL} climate · page 3</span>
+  </div>
+</div>
+"""
+
+
+def next_page_html(dt: float, region: str, species_label: str, res: dict | None) -> str:
+    where = "the four eastern regions" if region == ALL else f"the {region}"
+    if res is None:
+        q = (f"There aren't enough {species_label.lower()} sites in {where} to measure its response. "
+             "Pick another species or region to see how far blooms have moved.")
+    else:
+        q = (f"{species_label} opens about {res['days_per_F']:.1f} days earlier for every 1 °F warmer. "
+             f"Spring in {where} has warmed {dt:.1f} °F since {BASELINE_LABEL}, "
+             "so how much earlier should it bloom now?")
+    return f"""
+<div class="next">
+  <span class="next-lab">Next question</span>
+  <span class="next-q">{q}</span>
+</div>
+"""
+
+
+# --------------------------------------------------------------------------
 # Charts
 # --------------------------------------------------------------------------
 def sensitivity_figure(results: list[tuple[str, dict | None]], selected: str) -> go.Figure:
     """One row per species: dot = estimate, bar = 95% range. The selected species is green.
-    Every species keeps its row; one without enough sites gets a short gray note instead."""
+    Every species keeps its row; one without enough sites gets a short gray note instead.
+
+    Each row also has an invisible full-width band behind it. It carries the hover box and
+    makes the whole row clickable: clicking a row selects that species (see the page code).
+    """
     fig = go.Figure()
     shown = [(name, res) for name, res in results if res is not None]
     labels = [name for name, _ in results][::-1]    # all species, first one at the top
+    x_min = min([r["low"] for _, r in shown] + [0]) - 0.3
+    x_max = max([r["high"] for _, r in shown] + [4.0]) + 0.5
+
+    # Invisible clickable bands, one per row, with the hover text for that species
+    hover = []
+    for name, res in results:
+        if res is None:
+            hover.append(f"<b>{name}</b><br>Not enough sites in this region<br><i>Click to select</i>")
+        else:
+            hover.append(
+                f"<b>{name}</b><br>{res['days_per_F']:.2f} days earlier per °F<br>"
+                f"95% range: {res['low']:.2f} to {res['high']:.2f}<br>"
+                f"{res['n_sites']} sites · {res['n']} site-years<br><i>Click to select</i>"
+            )
+    fig.add_trace(go.Bar(
+        y=[name for name, _ in results], x=[x_max - x_min] * len(results), base=[x_min] * len(results),
+        orientation="h", width=0.9,
+        marker=dict(color="rgba(0,0,0,0)", line=dict(width=0)),
+        customdata=[name for name, _ in results], hovertext=hover, hovertemplate="%{hovertext}<extra></extra>",
+        hoverlabel=dict(align="left"),
+        selected=dict(marker=dict(opacity=1)), unselected=dict(marker=dict(opacity=1)),
+        showlegend=False,
+    ))
     for name, res in results:
         if res is None:
             fig.add_trace(go.Scatter(
@@ -207,23 +348,17 @@ def sensitivity_figure(results: list[tuple[str, dict | None]], selected: str) ->
             marker=dict(size=13, color=GREEN if on else GRAY, line=dict(color="white", width=2)),
             text=[f"{res['days_per_F']:.1f}"], textposition="top center", cliponaxis=False,
             textfont=dict(color=INK if on else "#5B6660", size=13),
-            customdata=[[res["low"], res["high"], res["n_sites"], res["n"]]],
-            hovertemplate=(
-                f"<b>{name}</b><br>"
-                "%{x:.2f} days earlier per °F<br>"
-                "95% range: %{customdata[0]:.2f} to %{customdata[1]:.2f}<br>"
-                "%{customdata[2]} sites · %{customdata[3]} site-years<extra></extra>"
-            ),
-            showlegend=False,
+            selected=dict(marker=dict(opacity=1)), unselected=dict(marker=dict(opacity=1)),
+            hoverinfo="skip", showlegend=False,
         ))
-    top = max([res["high"] for _, res in shown] + [4.0])
     fig.update_layout(
         height=90 + 52 * max(len(results), 1),
         margin=dict(l=10, r=20, t=30, b=50),
-        plot_bgcolor="white", hoverlabel=HOVER_LABEL,
+        plot_bgcolor="white", hoverlabel=HOVER_LABEL, barmode="overlay",
+        dragmode=False, clickmode="event+select",
         xaxis=dict(
             title="Days earlier per °F warmer spring",
-            range=[min([r["low"] for _, r in shown] + [0]) - 0.3, top + 0.5],
+            range=[x_min, x_max],
             showgrid=True, gridcolor="#EEF0EE", zeroline=True, zerolinecolor="#9AA39E", fixedrange=True,
         ),
         yaxis=dict(categoryorder="array", categoryarray=labels, fixedrange=True, tickfont=dict(size=14, color=INK),
@@ -303,10 +438,19 @@ st.title("How strongly does each species respond to a warm spring?")
 st.write(
     "Each site is compared only with itself: in a spring warmer than that site's usual, "
     "how many days earlier did the flowers open? Comparing a place with itself keeps "
-    "geography out of the answer."
+    "geography out of the answer. "
+    f"Sites are in the same {len(REGIONS)} eastern regions as page 1: " + ", ".join(REGIONS) + "."
 )
 
 data = load_site_years()
+
+# The equation strip sits at the top, but depends on the species and region picked below,
+# so its slot is reserved now and filled once they're known.
+st.markdown(EQUATION_CSS, unsafe_allow_html=True)
+try:
+    equation_slot = st.container(key="equation")    # the key lets the CSS above pin it to the top
+except TypeError:                                    # older Streamlit: no key, so the strip just scrolls
+    equation_slot = st.container()
 
 # Species with a nationwide estimate, most sensitive first (the order stays the same in every region).
 # Species with too few sites anywhere are left out of the page and named in a note at the bottom.
@@ -324,6 +468,8 @@ def _keep_a_choice(key: str, fallback: str) -> None:
 
 
 # Controls: species, then region
+if "_clicked_species" in st.session_state:   # a row clicked in the "Every species compared" chart
+    st.session_state["species"] = st.session_state.pop("_clicked_species")
 if st.session_state.get("species") not in species_order:     # first visit, or a species no longer shown
     st.session_state["species"] = species_order[0]
 species = st.segmented_control(
@@ -344,31 +490,44 @@ in_region = data if region == ALL else data[data["Region"] == region]
 chosen = in_region[in_region["species"] == species]
 res = sensitivity(chosen)
 
-# Headline numbers for the chosen species and region
-months = SPECIES[species]["months"]
-c1, c2, c3, c4 = st.columns(4)
-if res is None:
-    c1.metric("Days earlier per °F warmer", "—")
-else:
-    c1.metric("Days earlier per °F warmer", f"{res['days_per_F']:.1f}",
-              help=f"95% range {res['low']:.1f} to {res['high']:.1f} days")
-c2.metric("Sites", f"{chosen['Site_ID'].nunique()}")
-c3.metric("Site-years", f"{len(chosen):,}")
-c4.metric("Spring months used", months_label(months))
+delta_ts = load_region_delta_t()
+dt, dt_sites = delta_ts.get(region, (float("nan"), 0))
+with equation_slot:
+    st.markdown(equation_html(dt, dt_sites, region, labels[species], res), unsafe_allow_html=True)
 
 left, right = st.columns([5, 6], gap="large")
 
 with left:
     st.subheader("Every species compared" + ("" if region == ALL else f" · {region}"))
     results = [(labels[s], sensitivity(in_region[in_region["species"] == s])) for s in species_order]
-    st.plotly_chart(sensitivity_figure(results, labels[species]), use_container_width=True, config={"displayModeBar": False})
+    fig = sensitivity_figure(results, labels[species])
+    # Clicking a row selects that species. The species buttons above were already drawn in
+    # this run, so the choice is stored and the page reruns to apply it. The chart's key
+    # changes after each click, which clears the chart's own selection.
+    chart_key = f"sens_chart_{st.session_state.get('_sens_clicks', 0)}"
+    try:
+        event = st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False},
+                                on_select="rerun", selection_mode="points", key=chart_key)
+    except TypeError:          # older Streamlit without chart selections: the chart just isn't clickable
+        event = None
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    points = (event or {}).get("selection", {}).get("points", []) if event else []
+    clicked = next((p.get("customdata") or p.get("y") for p in points if (p.get("customdata") or p.get("y"))), None)
+    by_label = {v: k for k, v in labels.items()}
+    if clicked in by_label and by_label[clicked] != species:
+        st.session_state["_clicked_species"] = by_label[clicked]
+        st.session_state["_sens_clicks"] = st.session_state.get("_sens_clicks", 0) + 1
+        st.rerun()
     st.caption(
         f"Dot = best estimate · bar = 95% range, which allows for years at the same site being related. "
+        f"Click a row to select that species. "
         f"A species needs at least {MIN_SITES_FOR_ESTIMATE} sites in the region for an estimate."
     )
 
 with right:
     st.subheader(f"{labels[species]}: every site-year")
+    where = "all four regions" if region == ALL else region
+    st.caption(f"{chosen['Site_ID'].nunique()} sites · {len(chosen):,} site-years · {where}")
     if chosen.empty:
         st.info(f"No {labels[species].lower()} sites with at least {MIN_YEARS_PER_SITE} years in {region}. "
                 "Pick another species or region.")
@@ -386,7 +545,7 @@ with st.expander("How this is calculated"):
     st.markdown(
         f"""
 - **First bloom:** for each plant, the first day of the year it was seen with open flowers
-  (in the historical lilac and honeysuckle records, "first bloom"). Plants at the same site
+  (in the historical lilac records, "first bloom"). Plants at the same site
   are averaged into one date per year. Blooms after day {LATEST_BLOOM_DOY} (mid-July) are
   late-season reblooms and are left out.
 - **Spring temperature:** the average of the monthly mean temperatures for
@@ -403,3 +562,10 @@ with st.expander("How this is calculated"):
   independent.
 """
     )
+
+# ---- Handoff to page 3 -------------------------------------------------------
+st.markdown(next_page_html(dt, region, labels[species], res), unsafe_allow_html=True)
+try:
+    st.page_link(NEXT_PAGE, label="Next: the bloom shift →")
+except Exception:          # page run on its own, or NEXT_PAGE doesn't match the app's file name
+    st.caption("Next: the bloom shift (page 3).")

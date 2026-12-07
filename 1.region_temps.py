@@ -34,13 +34,31 @@ FLOWERS_CSV = DATA_DIR / "combined_phenology_npn.csv"       # USA-NPN download (
 MAP_COMPONENT_DIR = Path(__file__).resolve().parent / "region_map"   # the map's HTML (index.html), next to this file
 OUTLINES_JSON = DATA_DIR / "region_outlines.json"          # outer border of each region, as lists of [lon, lat] lines
 
+# The species in the project. Sites are shown only if one of these was observed there, and
+# the map's hover box lists only these (keys must match Common_Name in the flower file).
+SPECIES = {
+    "common lilac": "Common lilac",
+    "red maple": "Red maple",
+    "flowering dogwood": "Flowering dogwood",
+    "eastern redbud": "Eastern redbud",
+    "northern red oak": "Northern red oak",
+    "black cherry": "Black cherry",
+    "forsythia": "Forsythia",
+    "silver maple": "Silver maple",
+    "American beech": "American beech",
+}
+
 SPRING_MONTHS = [3, 4, 5, 6]         # March, April, May, June
 BASELINE_YEARS = (1950, 1979)        # each site's "normal" spring (30 years)
 BASELINE_LABEL = f"{BASELINE_YEARS[0]}–{BASELINE_YEARS[1]}"   # used in every label on the page
 SHOW_YEARS = (BASELINE_YEARS[1] + 1, 2025)   # the springs drawn as bars: everything after the baseline
 SHOW_LABEL = f"{SHOW_YEARS[0]}–{SHOW_YEARS[1]}"
+FLOWER_YEARS = (2009, 2025)          # the years with flower records: ΔT compares these springs with the baseline
+FLOWER_LABEL = f"{FLOWER_YEARS[0]}–{FLOWER_YEARS[1]}"
+MIN_FLOWER_YEARS = 10                # a site needs this many springs in FLOWER_YEARS to count toward ΔT
+NEXT_PAGE = "pages/2_Plant_clock.py" # the "next" link at the bottom of the page (path from the app's main folder)
 COLOR_LIMIT_F = 3.0                  # anomalies beyond ±3 °F get the darkest color
-TREND_LIMIT_F = 0.8                  # map: trends beyond ±0.8 °F/decade get the darkest color
+SITE_DT_LIMIT_F = 2.5                # map: site ΔT beyond ±2.5 °F gets the darkest color
 DOT_OUTLINE_WIDTH = 0.75             # map: slight gray outline on every dot
 DOT_OUTLINE_COLOR = "#A9B2AD"        #      (the hovered dot gets the dark outline below instead)
 DOT_SIZE = 10                        # map: dot size when one region is chosen
@@ -48,8 +66,9 @@ DOT_SIZE_ALL = 7                     # map: smaller dots for the "All regions" v
 HOVER_OUTLINE = "#000000"            # map: outline of the dot under the mouse
 HOVER_OUTLINE_WIDTH = 3
 HOVER_SIZE = 14
-MAP_HEIGHT = 720                     # map: height in pixels; taller than it is wide (about the height of the strips beside it)
-STRIP_ROW_HEIGHT = 168               # "every region" chart: height of each region's row, title included
+MAP_HEIGHT = 610                     # map: height in pixels (about the height of the strips beside it)
+STRIP_ROW_HEIGHT = 142               # "every region" chart: height of each region's row, title included
+FADED_STRIP_OPACITY = 0.3            # "every region" chart: the strips of regions that aren't selected
 MAP_PADDING_DEG = 0.6                # map: margin (in degrees) around the region it opens on
 MAX_ZOOM = 8                         # map: how far the user can zoom in, relative to the opening view
 # (Zooming out stops when all four regions fill the map; see region_map/index.html.)
@@ -132,9 +151,10 @@ def load_spring_anomalies() -> pd.DataFrame:
     spring["anomaly_F"] = spring["spring_F"] - spring["baseline_F"]
 
     # Attach each site's state and region from the flower data
+    flowers = pd.read_csv(FLOWERS_CSV, usecols=["Site_ID", "State", "Common_Name"])
     sites = (
-        pd.read_csv(FLOWERS_CSV, usecols=["Site_ID", "State"])
-        .drop_duplicates("Site_ID")
+        flowers[flowers["Common_Name"].isin(SPECIES)]       # only sites with one of our species
+        .drop_duplicates("Site_ID")[["Site_ID", "State"]]
     )
     spring = spring.merge(sites, on="Site_ID", how="inner")      # only sites in the flower file
     spring["Region"] = spring["State"].map(STATE_TO_REGION)
@@ -144,32 +164,29 @@ def load_spring_anomalies() -> pd.DataFrame:
 
 @st.cache_data
 def load_site_trends(spring: pd.DataFrame) -> pd.DataFrame:
-    """One row per site: location, species observed there, and its spring warming trend."""
+    """One row per site: location, species observed there, and its ΔT (flower years vs baseline)."""
     temps = pd.read_csv(TEMPERATURE_CSV, usecols=["Name", "Longitude", "Latitude"]).drop_duplicates("Name")
     temps["Site_ID"] = temps["Name"].str[1:].astype(int)
 
     flowers = pd.read_csv(FLOWERS_CSV, usecols=["Site_ID", "Common_Name"])
+    flowers = flowers[flowers["Common_Name"].isin(SPECIES)]      # only our species in the hover box
     species = (
         flowers.groupby("Site_ID")["Common_Name"]
-        .agg(lambda names: ", ".join(sorted(set(names))))
+        .agg(lambda names: ", ".join(sorted({SPECIES[n] for n in names})))
         .rename("Species")
     )
 
-    # Least-squares slope of spring temperature over the shown years, per site (°F per decade)
-    spring = spring[spring["Year"].between(*SHOW_YEARS)]
-    year_dev = spring["Year"] - spring.groupby("Site_ID")["Year"].transform("mean")
-    temp_dev = spring["spring_F"] - spring.groupby("Site_ID")["spring_F"].transform("mean")
-    trends = (
-        (year_dev * temp_dev).groupby(spring["Site_ID"]).sum()
-        / (year_dev ** 2).groupby(spring["Site_ID"]).sum()
-        * 10
-    ).rename("trend_F_per_decade")
+    # ΔT per site: its average spring anomaly over the flower years (each anomaly is already
+    # "this spring minus the site's own baseline average"). Sites with too few springs in
+    # those years are left off the map, the same rule as the ΔT in the equation.
+    recent = spring[spring["Year"].between(*FLOWER_YEARS)].groupby("Site_ID")["anomaly_F"].agg(["mean", "count"])
+    site_dt = recent.loc[recent["count"] >= MIN_FLOWER_YEARS, "mean"].rename("delta_t_F")
     info = spring.drop_duplicates("Site_ID").set_index("Site_ID")[["State", "Region"]]
     return (
         temps.loc[temps["Site_ID"].isin(info.index), ["Site_ID", "Name", "Longitude", "Latitude"]]
         .join(info, on="Site_ID")
         .join(species, on="Site_ID")
-        .join(trends, on="Site_ID")
+        .join(site_dt, on="Site_ID", how="inner")
     )
 
 
@@ -194,6 +211,86 @@ def trend_per_decade(series: pd.DataFrame) -> float:
     """Least-squares slope of the anomaly over time, in °F per decade."""
     slope_per_year = np.polyfit(series["Year"], series["anomaly_F"], 1)[0]
     return slope_per_year * 10
+
+
+def delta_t(spring: pd.DataFrame, region: str) -> tuple[float, int]:
+    """ΔT: how much warmer spring was in the flower years than in the baseline, at the same sites.
+
+    For each site: its average spring anomaly over FLOWER_YEARS (each anomaly is already
+    "this spring minus the site's own 1950–1979 average"). Then the average across the
+    sites in the region. Returns (ΔT in °F, number of sites used).
+    """
+    subset = spring if region == ALL else spring[spring["Region"] == region]
+    recent = subset[subset["Year"].between(*FLOWER_YEARS)].groupby("Site_ID")["anomaly_F"].agg(["mean", "count"])
+    recent = recent[recent["count"] >= MIN_FLOWER_YEARS]
+    return recent["mean"].mean(), len(recent)
+
+
+# --------------------------------------------------------------------------
+# Equation strip and next-page link
+# --------------------------------------------------------------------------
+EQUATION_CSS = """
+<style>
+.eq { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: stretch;
+      border: 1px solid #E1E5E1; border-radius: 14px; padding: 10px 12px; background: #FFFFFF; }
+.eq-box { border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+.eq-on { border: 2px solid #16201B; }
+.eq-todo { border: 1px dashed #CBD2CD; background: #F5F6F3; opacity: 0.8; }
+.eq-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #5B6660; }
+.eq-on .eq-lab { color: #2E7D4F; }
+.eq-v { font-size: 1.6rem; font-weight: 700; line-height: 1.2; color: #16201B; }
+.eq-cap { font-size: 0.82rem; color: #4A554F; }
+.eq-op { display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: #7A847E; }
+/* Keep the equation strip pinned below Streamlit's top bar while the page scrolls.
+   (Two selectors because Streamlit versions wrap containers differently.) */
+div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > .st-key-equation),
+div[data-testid="stLayoutWrapper"]:has(> .st-key-equation),
+.st-key-equation { position: sticky; top: 3.75rem; z-index: 999; background: #FFFFFF; }
+.st-key-equation { padding: 6px 0 8px; }
+.next { display: flex; flex-direction: column; gap: 4px; background: #16201B; color: #FFFFFF;
+        border-radius: 14px; padding: 16px 22px; margin-top: 8px; }
+.next-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #A3CDB0; }
+.next-q { font-size: 1.05rem; line-height: 1.5; }
+</style>
+"""
+
+
+def equation_html(dt: float, region: str, n_sites: int) -> str:
+    """The site's equation, with page 1's piece (ΔT) filled in and the other two still to come."""
+    where = "the four regions" if region == ALL else f"the {region}"
+    return f"""
+<div class="eq" role="group" aria-label="The equation this site builds">
+  <div class="eq-box eq-on">
+    <span class="eq-lab">1 · Climate clock: ΔT</span>
+    <span class="eq-v">{signed(dt, 1)} °F</span>
+    <span class="eq-cap">Spring {FLOWER_LABEL} vs {BASELINE_LABEL}, {where} ({n_sites} sites)</span>
+  </div>
+  <span class="eq-op" aria-hidden="true">×</span>
+  <div class="eq-box eq-todo">
+    <span class="eq-lab">2 · Plant clock: sensitivity</span>
+    <span class="eq-v">? days per °F</span>
+    <span class="eq-cap">How much earlier a species blooms per 1 °F · page 2</span>
+  </div>
+  <span class="eq-op" aria-hidden="true">=</span>
+  <div class="eq-box eq-todo">
+    <span class="eq-lab">3 · Bloom shift</span>
+    <span class="eq-v">? days earlier</span>
+    <span class="eq-cap">Blooms now vs a {BASELINE_LABEL} climate · page 3</span>
+  </div>
+</div>
+"""
+
+
+def next_page_html(dt: float, region: str) -> str:
+    where = "the four eastern regions" if region == ALL else f"the {region}"
+    warmer = "warmer" if dt >= 0 else "cooler"
+    return f"""
+<div class="next">
+  <span class="next-lab">Next question</span>
+  <span class="next-q">Spring in {where} was {abs(dt):.1f} °F {warmer} in {FLOWER_LABEL} than in {BASELINE_LABEL}.
+  But what does {abs(dt):.1f} °F mean for a flower?</span>
+</div>
+"""
 
 
 # --------------------------------------------------------------------------
@@ -250,28 +347,46 @@ def stripes_figure(series: pd.DataFrame, region: str, label: str = "") -> go.Fig
     return fig
 
 
-def all_regions_figure(spring: pd.DataFrame, regions: list[str]) -> go.Figure:
-    """Every region's stripes stacked in one column, sharing one color scale and one year axis."""
+def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str = ALL) -> go.Figure:
+    """Every region's stripes stacked in one column, sharing one color scale and one year axis.
+
+    When a region is selected, its strip keeps full color and gets a dark outline (the same
+    color as its outline on the map), and the other strips fade. On "All regions" every
+    strip is shown normally.
+    """
     titles = []
     for r in regions:
         n_sites = spring.loc[spring["Region"] == r, "Site_ID"].nunique()
-        titles.append(f"<b>{r}</b>  {trend_per_decade(region_series(spring, r)):+.2f} °F/decade · {n_sites} sites")
+        dim = selected != ALL and r != selected
+        color = "#9AA39E" if dim else "#16201B"
+        titles.append(
+            f"<span style='color:{color}'><b>{r}</b>  "
+            f"{trend_per_decade(region_series(spring, r)) / 10:+.3f} °F/year · {n_sites} sites</span>"
+        )
     fig = make_subplots(
         rows=len(regions), cols=1, subplot_titles=titles, shared_xaxes=True,
         vertical_spacing=0.32 / len(regions),
     )
     for i, r in enumerate(regions):
         series = region_series(spring, r)
+        dim = selected != ALL and r != selected
         fig.add_trace(
             go.Heatmap(
                 x=series["Year"], y=[r], z=[series["anomaly_F"].round(2)],
                 text=[series["anomaly_F"].map(signed)],   # e.g. "+1.2" / "-0.4", with the sign written out
                 colorscale=COLORSCALE, zmin=-COLOR_LIMIT_F, zmax=COLOR_LIMIT_F, zmid=0,
-                showscale=False,
+                showscale=False, opacity=FADED_STRIP_OPACITY if dim else 1,
                 hovertemplate="<b>" + r + ", spring %{x}</b><br>%{text} °F vs " + BASELINE_LABEL + "<extra></extra>",
             ),
             row=i + 1, col=1,
         )
+        if r == selected:
+            axis = "" if i == 0 else str(i + 1)
+            fig.add_shape(
+                type="rect", xref=f"x{axis} domain", yref=f"y{axis} domain",
+                x0=-0.006, x1=1.006, y0=-0.04, y1=1.04,
+                line=dict(color=HIGHLIGHT_LINE, width=2.5), fillcolor="rgba(0,0,0,0)",
+            )
     # Titles sit at the left edge, just above each strip
     for ann in fig.layout.annotations:
         ann.update(font=dict(size=13), x=0, xanchor="left")
@@ -323,7 +438,7 @@ def map_view(region: str) -> dict:
 
 
 def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
-    """Each site colored by its spring warming trend; sites outside the chosen region are faded."""
+    """Each site colored by its ΔT (flower years vs baseline); sites outside the chosen region are faded."""
     in_region = (site_trends["Region"] == region) if region != ALL else pd.Series(True, index=site_trends.index)
     fig = go.Figure()
 
@@ -385,7 +500,7 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
             )
         )
     for selected, opacity in [(False, 0.18), (True, 0.95)]:
-        d = site_trends[in_region == selected].sort_values("trend_F_per_decade", ascending=False)  # cooling sites drawn on top
+        d = site_trends[in_region == selected].sort_values("delta_t_F", ascending=False)  # cooler sites drawn on top
         if d.empty:
             continue
         fig.add_trace(
@@ -394,20 +509,21 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
                 mode="markers",
                 marker=dict(
                     size=DOT_SIZE_ALL if region == ALL else DOT_SIZE,
-                    color=d["trend_F_per_decade"].tolist(), opacity=opacity,
-                    colorscale=COLORSCALE, cmin=-TREND_LIMIT_F, cmax=TREND_LIMIT_F, cmid=0,
+                    color=d["delta_t_F"].tolist(), opacity=opacity,
+                    colorscale=COLORSCALE, cmin=-SITE_DT_LIMIT_F, cmax=SITE_DT_LIMIT_F, cmid=0,
                     line=dict(width=DOT_OUTLINE_WIDTH, color=DOT_OUTLINE_COLOR),
                     showscale=selected,
                     colorbar=dict(
-                        title=dict(text="Change in °F per decade", side="right"),
-                        orientation="h", y=-0.02, yanchor="top", len=0.6, thickness=10,
+                        title=dict(text=f"ΔT: spring {FLOWER_LABEL} vs {BASELINE_LABEL} (°F)", side="top"),
+                        orientation="h", y=-0.015, yanchor="top", x=0.5, xanchor="center",
+                        len=0.6, thickness=10, tickvals=[-2, -1, 0, 1, 2],
                     ),
                 ),
                 customdata=np.stack([d["Name"], d["State"], d["Region"].fillna("—"), d["Species"].fillna("—"),
-                                     d["trend_F_per_decade"].map("{:+.4f}".format)], axis=-1).tolist(),
+                                     d["delta_t_F"].map(lambda v: signed(v, 2))], axis=-1).tolist(),
                 hovertemplate=(
                     "<b>Site %{customdata[0]}</b> (%{customdata[1]}, %{customdata[2]})<br>"
-                    "Spring trend: %{customdata[4]} °F per decade<br>"
+                    f"ΔT: %{{customdata[4]}} °F (spring {FLOWER_LABEL} vs {BASELINE_LABEL})<br>"
                     "Species: %{customdata[3]}<extra></extra>"
                 ),
                 showlegend=False,
@@ -440,7 +556,7 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
         showsubunits=False, showframe=False, bgcolor=OCEAN_COLOR,
         **map_view(region),
     )
-    fig.update_layout(height=MAP_HEIGHT, margin=dict(l=0, r=0, t=0, b=40), dragmode="pan", hoverlabel=HOVER_LABEL)
+    fig.update_layout(height=MAP_HEIGHT, margin=dict(l=0, r=0, t=0, b=70), dragmode="pan", hoverlabel=HOVER_LABEL)
     return fig
 
 
@@ -480,6 +596,14 @@ st.write(
 
 spring = load_spring_anomalies()
 
+# The equation strip sits at the top of the page, but depends on the region picked below,
+# so its slot is reserved now and filled once the region is known.
+st.markdown(EQUATION_CSS, unsafe_allow_html=True)
+try:
+    equation_slot = st.container(key="equation")    # the key lets the CSS above pin it to the top
+except TypeError:                                    # older Streamlit: no key, so the strip just scrolls
+    equation_slot = st.container()
+
 # The stripes (with their color legend on top) come first on the page, the region
 # buttons below them. Streamlit runs top to bottom, so we reserve a slot for the
 # stripes now and fill it once the buttons have told us which region is chosen.
@@ -518,25 +642,36 @@ else:
 series = region_series(spring, region)
 trend = trend_per_decade(series)
 n_sites = spring.loc[spring["Region"] == region, "Site_ID"].nunique() if region != ALL else spring["Site_ID"].nunique()
+dt, dt_sites = delta_t(spring, region)
+
+with equation_slot:
+    st.markdown(equation_html(dt, region, dt_sites), unsafe_allow_html=True)
 
 with stripes_slot:
-    label = f"<b>{region} · trend {trend:+.2f} °F per decade since {SHOW_YEARS[0]}</b> · {n_sites} sites"
+    label = f"<b>{region} · trend {trend / 10:+.3f} °F per year since {SHOW_YEARS[0]}</b> · {n_sites} sites"
     st.plotly_chart(stripes_figure(series, region, label), use_container_width=True, config={"displayModeBar": False})
 
 # ---- Every region side by side, and the map --------------------------------
-left, right = st.columns(2, gap="large")          # equal widths; the map is taller than it is wide
+left, right = st.columns([3, 2], gap="large")     # narrower map column keeps the map about as tall as it is wide
 
 with left:
     st.subheader("Every region side by side")
-    st.plotly_chart(all_regions_figure(spring, present), use_container_width=True, config={"displayModeBar": False})
+    st.plotly_chart(all_regions_figure(spring, present, region), use_container_width=True, config={"displayModeBar": False})
     st.caption(f"{SHOW_LABEL}. Blue springs were cooler than the {BASELINE_LABEL} average, red springs warmer.")
 
 with right:
-    st.subheader("Warming trend at each site" + ("" if region == ALL else f" · {region}"))
+    st.subheader("ΔT at each site" + ("" if region == ALL else f" · {region}"))
     site_trends = load_site_trends(spring)
     show_region_map(site_map_figure(site_trends, region))
     st.caption(
-        f"Spring (March–June) trend {series['Year'].min()}–{series['Year'].max()} at each of "
-        f"{len(site_trends)} sites. Hover over a dot for details. Scroll or use + / − to zoom, "
-        "drag to move the map, and the reset button to go back."
+        f"How much warmer (red) or cooler (blue) spring (March–June) was in {FLOWER_LABEL}, the years "
+        f"with flower records, than in {BASELINE_LABEL}, at each of {len(site_trends)} sites. "
+        "Hover over a dot for details."
     )
+
+# ---- Handoff to page 2 -------------------------------------------------------
+st.markdown(next_page_html(dt, region), unsafe_allow_html=True)
+try:
+    st.page_link(NEXT_PAGE, label="Next: the Plant clock →")
+except Exception:          # page run on its own, or NEXT_PAGE doesn't match the app's file name
+    st.caption("Next: the Plant clock (page 2).")

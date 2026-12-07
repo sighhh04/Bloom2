@@ -1,490 +1,556 @@
 """
-Two Clocks — 3 · Keeping pace: who has moved earlier since the 1950s, and who hasn't?
+Two Clocks — 3 · Bloom shift: put the two clocks together.
 
-Two numbers for each species and decade, both compared with 1950–1979:
-  • Observed shift   — how much earlier (or later) first bloom really came, at sites with
-                        bloom records both in 1950–1979 and in that decade.
-  • Predicted shift  — how much earlier warming alone would make it:
-                        (spring warming at the site) × (the species' sensitivity from page 2).
-Where nobody watched the plants in 1950–1979 (all red maple sites), only the prediction exists.
+    ΔT (page 1)  ×  sensitivity (page 2)  =  expected bloom shift
+
+ΔT is how much warmer spring (March–June) was in the flower years (2009–2025) than in
+1950–1979 at the same sites. Sensitivity is how many days earlier a species blooms per
+1 °F warmer spring. Their product is how many days earlier that species is expected to
+bloom now than it would in a 1950–1979 climate. The page then compares that shift across
+regions (one species) or across species (one region): does region make a difference?
+
+These are expected shifts. None of the species has bloom records from 1950–1979 in these
+regions, so the shift can't be observed directly; it is worked out from the two clocks.
 
 Run on its own with:   streamlit run pages/3_Keeping_pace.py
 Needs:                 pip install streamlit pandas numpy plotly
 """
+from __future__ import annotations
 
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
 # --------------------------------------------------------------------------
-# Settings — kept the same as pages 1 and 2
+# Settings — keep these the same as pages 1 and 2
 # --------------------------------------------------------------------------
 DATA_DIR = Path(__file__).resolve().parent / "Data"
-TEMPERATURE_CSV = DATA_DIR / "temperature_final_combined 2.csv"
-FLOWERS_CSV = DATA_DIR / "combined_pheonology_npn.csv"
+TEMPERATURE_CSV = DATA_DIR / "temperature_final_combined 2.csv"     # Name, Longitude, Latitude, Year, Month, tmin_F, tmean_F, tmax_F
+FLOWERS_CSV = DATA_DIR / "combined_phenology_npn.csv"    # USA-NPN individual phenometrics download
 
-SPRING_MONTHS = [3, 4, 5, 6]          # March–June, as on pages 1 and 2
-BASELINE_YEARS = (1950, 1979)         # "then", as on page 1
+SPRING_MONTHS = [3, 4, 5, 6]         # March–June, the same "spring" as pages 1 and 2
+BASELINE_YEARS = (1950, 1979)        # the "before" springs
+FLOWER_YEARS = (2009, 2025)          # the years with flower records
+SHOW_YEARS = (1980, 2025)            # the springs drawn as stripes (as on page 1)
+MIN_FLOWER_YEARS = 10                # a site needs this many springs in FLOWER_YEARS to count toward ΔT
 BASELINE_LABEL = f"{BASELINE_YEARS[0]}–{BASELINE_YEARS[1]}"
-DECADES = [1980, 1990, 2000, 2010, 2020]   # "now"; the 2020s run 2020–2025
-LATEST_BLOOM_DOY = 200                # as on page 2
-MIN_YEARS_PER_SITE = 5                # as on page 2 (used for the sensitivity)
-MIN_BASELINE_YEARS = 3                # an observed shift needs ≥3 bloom years in 1950–1979 at the site
-MIN_SITES_OBSERVED = 5                # show an observed decade only if at least this many sites have it
-SHIFT_LIMIT_DAYS = 10                 # map: 10+ days earlier gets the darkest green
-CALENDAR_DAYS = (60, 152)             # calendar runs March 1 – June 1 (day of year)
+FLOWER_LABEL = f"{FLOWER_YEARS[0]}–{FLOWER_YEARS[1]}"
 
+OPEN = ["Open flowers"]
 SPECIES = {
     "common lilac": dict(
         label="Common lilac",
         phenophases=["Open flowers (lilac)", "First bloom (historic eastern lilac)", "First bloom (historic western lilac)"],
+        months=SPRING_MONTHS,
     ),
-    "Arnold Red honeysuckle": dict(
-        label="Arnold Red honeysuckle",
-        phenophases=["Open flowers (honeysuckle)", "First bloom (historic honeysuckle)"],
-    ),
-    "red maple": dict(label="Red maple", phenophases=["Open flowers"]),
+    "red maple":              dict(label="Red maple",              phenophases=OPEN, months=SPRING_MONTHS),
+    "flowering dogwood":      dict(label="Flowering dogwood",      phenophases=OPEN, months=SPRING_MONTHS),
+    "eastern redbud":         dict(label="Eastern redbud",         phenophases=OPEN, months=SPRING_MONTHS),
+    "northern red oak":       dict(label="Northern red oak",       phenophases=OPEN, months=SPRING_MONTHS),
+    "black cherry":           dict(label="Black cherry",           phenophases=OPEN, months=SPRING_MONTHS),
+    "forsythia":              dict(label="Forsythia",              phenophases=OPEN, months=SPRING_MONTHS),
+    "silver maple":           dict(label="Silver maple",           phenophases=OPEN, months=SPRING_MONTHS),
+    "American beech":         dict(label="American beech",         phenophases=OPEN, months=SPRING_MONTHS),
 }
+LATEST_BLOOM_DOY = 200       # first blooms after day 200 (mid-July) are late-season reblooms: left out
+MIN_YEARS_PER_SITE = 3       # a site needs this many years with both a bloom date and temperatures
+MIN_SITES_FOR_ESTIMATE = 3   # fewer sites than this: no estimate is shown
 
 REGIONS = {
-    "Northwest": ["WA", "OR", "ID"],
-    "West": ["CA", "NV"],
-    "Southwest": ["AZ", "NM", "UT", "CO"],
-    "Northern Rockies & Plains": ["MT", "WY", "ND", "SD", "NE"],
     "Upper Midwest": ["MN", "WI", "MI", "IA"],
     "Ohio Valley": ["IL", "IN", "OH", "KY", "TN", "WV", "MO"],
-    "South": ["KS", "OK", "TX", "AR", "LA", "MS"],
-    "Southeast": ["AL", "GA", "FL", "SC", "NC", "VA"],
     "Northeast": ["ME", "NH", "VT", "NY", "MA", "RI", "CT", "NJ", "PA", "DE", "MD", "DC"],
+    "Southeast": ["AL", "GA", "FL", "SC", "NC", "VA"],
 }
-ALL = "All regions"
+ALL = "All regions"                  # all four regions together
 STATE_TO_REGION = {state: region for region, states in REGIONS.items() for state in states}
-LOWER_48 = [s for states in REGIONS.values() for s in states if s != "DC"]
 
-# Look (matches the mockup)
-GREEN = "#2E7D4F"          # this decade / earlier / observed
-GREEN_PALE = "#DCE3DE"     # the 1950s window
-ORANGE = "#C8541F"         # later
-INK = "#16201B"            # predicted line
-MUTED = "#5B6660"
-LAND_COLOR = "#F5F6F3"
-STATE_LINE_COLOR = "#C9D0CB"
+# Look
+GREEN = "#2E7D4F"
+GREEN_LIGHT = "#A3CDB0"
+GRAY = "#A9B2AD"
+GRAY_LIGHT = "#DCE1DE"
+INK = "#16201B"
 HOVER_LABEL = dict(bgcolor="white", bordercolor="#9AA39E", font=dict(color=INK, size=13))
-
-
-def decade_of(year: pd.Series) -> pd.Series:
-    """1987 -> 1980; 2020–2025 all count as the 2020s."""
-    return np.where(year >= 2020, 2020, (year // 10) * 10)
-
-
-def decade_label(decade: int) -> str:
-    return "2020s (2020–2025)" if decade == 2020 else f"{decade}s"
+TEMP_LIMIT_F = 3.0                   # stripes: temperature anomalies beyond ±3 °F get the darkest color
+DAYS_LIMIT = 8.0                     # stripes: bloom shifts beyond ±8 days get the darkest color
+# Both stripe rows use the same blue–red colors as page 1 (safe for red–green color blindness):
+# red = a warmer spring / an earlier bloom, blue = a cooler spring / a later bloom.
+TEMP_COLORS = [                      # blue (cooler) – gray – red (warmer), as on page 1
+    [0.000, "#1E4E8C"], [0.125, "#3B73B9"], [0.250, "#79A3D6"], [0.375, "#BBD0EA"], [0.500, "#ECECEA"],
+    [0.625, "#F3C1A8"], [0.750, "#E68A60"], [0.875, "#C8541F"], [1.000, "#93320F"],
+]
 
 
 # --------------------------------------------------------------------------
-# Data
+# Data: the climate clock (page 1)
 # --------------------------------------------------------------------------
 @st.cache_data
-def load_spring_temps() -> pd.DataFrame:
-    """March–June average temperature for every site and year (years with all 4 months)."""
-    temps = pd.read_csv(TEMPERATURE_CSV, usecols=["Name", "Longitude", "Latitude", "Year", "Month", "tmean_F"])
+def load_spring_anomalies() -> pd.DataFrame:
+    """One row per site and year: spring temperature minus the site's own 1950–1979 average.
+    Only sites with one of our species, in one of the four regions (as on page 1)."""
+    temps = pd.read_csv(TEMPERATURE_CSV, usecols=["Name", "Year", "Month", "tmean_F"])
     temps["Site_ID"] = temps["Name"].str[1:].astype(int)
     spring = (
         temps[temps["Month"].isin(SPRING_MONTHS)]
-        .groupby(["Site_ID", "Year"])
-        .agg(temp_F=("tmean_F", "mean"), months=("tmean_F", "size"),
-             Longitude=("Longitude", "first"), Latitude=("Latitude", "first"))
-        .reset_index()
+        .groupby(["Site_ID", "Year"])["tmean_F"].agg(["mean", "count"]).reset_index()
     )
-    return spring[spring["months"] == len(SPRING_MONTHS)].drop(columns="months")
+    spring = spring[spring["count"] == len(SPRING_MONTHS)].rename(columns={"mean": "spring_F"})
+    baseline = spring[spring["Year"].between(*BASELINE_YEARS)].groupby("Site_ID")["spring_F"].mean()
+    spring["anomaly_F"] = spring["spring_F"] - spring["Site_ID"].map(baseline)
+
+    flowers = pd.read_csv(FLOWERS_CSV, usecols=["Site_ID", "State", "Common_Name"])
+    sites = flowers[flowers["Common_Name"].isin(SPECIES)].drop_duplicates("Site_ID")[["Site_ID", "State"]]
+    spring = spring.merge(sites, on="Site_ID")
+    spring["Region"] = spring["State"].map(STATE_TO_REGION)
+    return spring.dropna(subset=["Region", "anomaly_F"]).reset_index(drop=True)
 
 
+def in_region(df: pd.DataFrame, region: str) -> pd.DataFrame:
+    return df if region == ALL else df[df["Region"] == region]
+
+
+def delta_t(spring: pd.DataFrame, region: str) -> tuple[float, int]:
+    """ΔT: each site's average anomaly over FLOWER_YEARS, averaged over the region's sites."""
+    recent = in_region(spring, region)
+    recent = recent[recent["Year"].between(*FLOWER_YEARS)].groupby("Site_ID")["anomaly_F"].agg(["mean", "count"])
+    recent = recent[recent["count"] >= MIN_FLOWER_YEARS]
+    return (recent["mean"].mean() if len(recent) else float("nan")), len(recent)
+
+
+def yearly_anomaly(spring: pd.DataFrame, region: str) -> pd.DataFrame:
+    """Average anomaly per shown year across the region's sites (the page 1 stripes)."""
+    d = in_region(spring, region)
+    d = d[d["Year"].between(*SHOW_YEARS)]
+    return d.groupby("Year")["anomaly_F"].mean().reset_index()
+
+
+# --------------------------------------------------------------------------
+# Data: the plant clock (page 2, same code)
+# --------------------------------------------------------------------------
 @st.cache_data
-def load_blooms() -> pd.DataFrame:
-    """First bloom per species, site and year (plants at a site averaged), with that spring's temperature."""
+def load_site_years() -> pd.DataFrame:
+    """One row per species, site and year: first-bloom day and the pre-bloom temperature,
+    each also as a difference from that site's own average."""
     flowers = pd.read_csv(
         FLOWERS_CSV,
         usecols=["Site_ID", "State", "Common_Name", "Individual_ID", "Phenophase_Description",
                  "First_Yes_Year", "First_Yes_DOY"],
     )
+    # Keep only the "first bloom" phenophases for each species, and only spring blooms
     keep = pd.Series(False, index=flowers.index)
     for species, info in SPECIES.items():
         keep |= (flowers["Common_Name"] == species) & flowers["Phenophase_Description"].isin(info["phenophases"])
     flowers = flowers[keep & flowers["First_Yes_DOY"].between(1, LATEST_BLOOM_DOY)]
 
+    # First bloom of each plant in each year, then averaged over the plants at a site
     per_plant = (
         flowers.groupby(["Common_Name", "Site_ID", "Individual_ID", "First_Yes_Year"], as_index=False)
         .agg(doy=("First_Yes_DOY", "min"), State=("State", "first"))
     )
     blooms = (
         per_plant.groupby(["Common_Name", "Site_ID", "First_Yes_Year"], as_index=False)
-        .agg(bloom_doy=("doy", "mean"), State=("State", "first"))
+        .agg(bloom_doy=("doy", "mean"), n_plants=("doy", "size"), State=("State", "first"))
         .rename(columns={"Common_Name": "species", "First_Yes_Year": "Year"})
     )
-    blooms = blooms.merge(load_spring_temps()[["Site_ID", "Year", "temp_F"]], on=["Site_ID", "Year"], how="inner")
-    years_per_site = blooms.groupby(["species", "Site_ID"])["Year"].transform("size")
-    blooms = blooms[years_per_site >= MIN_YEARS_PER_SITE].copy()
-    blooms["Region"] = blooms["State"].map(STATE_TO_REGION)
-    return blooms.reset_index(drop=True)
+
+    # Pre-bloom temperature for each species' own months (all months must be present)
+    temps = pd.read_csv(TEMPERATURE_CSV, usecols=["Name", "Year", "Month", "tmean_F"])
+    temps["Site_ID"] = temps["Name"].str[1:].astype(int)  # "S63" -> 63
+    pieces = []
+    for species, info in SPECIES.items():
+        months = info["months"]
+        t = (
+            temps[temps["Month"].isin(months)]
+            .groupby(["Site_ID", "Year"])["tmean_F"].agg(["mean", "count"]).reset_index()
+        )
+        t = t[t["count"] == len(months)].drop(columns="count").rename(columns={"mean": "temp_F"})
+        t["species"] = species
+        pieces.append(t)
+    window_temps = pd.concat(pieces, ignore_index=True)
+
+    df = blooms.merge(window_temps, on=["species", "Site_ID", "Year"], how="inner")
+
+    # Keep sites with enough years, then compare each year with that site's own average
+    years_per_site = df.groupby(["species", "Site_ID"])["Year"].transform("size")
+    df = df[years_per_site >= MIN_YEARS_PER_SITE].copy()
+    by_site = df.groupby(["species", "Site_ID"])
+    df["site_mean_temp_F"] = by_site["temp_F"].transform("mean")
+    df["site_mean_bloom_doy"] = by_site["bloom_doy"].transform("mean")
+    df["temp_diff_F"] = df["temp_F"] - df["site_mean_temp_F"]
+    df["bloom_diff_days"] = df["bloom_doy"] - df["site_mean_bloom_doy"]
+
+    df["Region"] = df["State"].map(STATE_TO_REGION)
+    df = df.dropna(subset=["Region"])               # only the four regions
+    df["label"] = df["species"].map(lambda s: SPECIES[s]["label"])
+    return df.reset_index(drop=True)
 
 
-@st.cache_data
-def species_sensitivity() -> dict:
-    """Days of bloom shift per °F for each species (negative = earlier), measured as on page 2:
-    every site compared with its own average, all regions together."""
-    blooms = load_blooms()
-    slopes = {}
-    for species, g in blooms.groupby("species"):
-        by_site = g.groupby("Site_ID")
-        x = g["temp_F"] - by_site["temp_F"].transform("mean")
-        y = g["bloom_doy"] - by_site["bloom_doy"].transform("mean")
-        slopes[species] = float((x * y).sum() / (x * x).sum())
-    return slopes
+def sensitivity(d: pd.DataFrame) -> dict | None:
+    """Days earlier per °F warmer, with a 95% range that allows for years at the same site
+    being related (cluster-robust by site). Returns None if there is too little data."""
+    n_sites = d["Site_ID"].nunique()
+    if n_sites < MIN_SITES_FOR_ESTIMATE or len(d) < 10:
+        return None
+    x = d["temp_diff_F"].to_numpy()
+    y = d["bloom_diff_days"].to_numpy()
+    sxx = (x * x).sum()
+    if sxx == 0:
+        return None
+    slope = (x * y).sum() / sxx                     # days later per °F (negative = earlier)
+    resid = y - slope * x
+    per_site = pd.Series(x * resid).groupby(d["Site_ID"].to_numpy()).sum()
+    se = np.sqrt((per_site ** 2).sum() * n_sites / (n_sites - 1)) / sxx
+    r = np.corrcoef(x, y)[0, 1]
+    return dict(
+        days_per_F=-slope,                           # positive = earlier when warmer
+        low=-slope - 1.96 * se,
+        high=-slope + 1.96 * se,
+        slope=slope, r=r, n=len(d), n_sites=n_sites,
+    )
 
 
-@st.cache_data
-def observed_shifts() -> pd.DataFrame:
-    """One row per species, site and decade where the site has bloom records both in
-    1950–1979 and in that decade. The prediction uses the temperatures of those same years."""
-    blooms = load_blooms()
-    slopes = species_sensitivity()
-    rows = []
-    for (species, site), g in blooms.groupby(["species", "Site_ID"]):
-        base = g[g["Year"].between(*BASELINE_YEARS)]
-        if len(base) < MIN_BASELINE_YEARS:
-            continue
-        later = g[g["Year"] > BASELINE_YEARS[1]].assign(decade=lambda t: decade_of(t["Year"]))
-        for decade, h in later.groupby("decade"):
-            warming = h["temp_F"].mean() - base["temp_F"].mean()
-            rows.append(dict(
-                species=species, Site_ID=site, decade=int(decade),
-                State=g["State"].iloc[0], Region=g["Region"].iloc[0],
-                observed_days=h["bloom_doy"].mean() - base["bloom_doy"].mean(),
-                predicted_days=slopes[species] * warming,
-                warming_F=warming, years_then=len(base), years_now=len(h),
-            ))
-    return pd.DataFrame(rows)
+# --------------------------------------------------------------------------
+# Putting them together
+# --------------------------------------------------------------------------
+def bloom_shift(dt: float, res: dict | None) -> dict | None:
+    """ΔT × sensitivity, with a range from the sensitivity's 95% range (ΔT is taken as known)."""
+    if res is None or not np.isfinite(dt):
+        return None
+    lo, hi = sorted([dt * res["low"], dt * res["high"]])
+    return dict(days=dt * res["days_per_F"], low=lo, high=hi, dt=dt, sens=res["days_per_F"], n_sites=res["n_sites"])
 
 
-@st.cache_data
-def predicted_shifts() -> pd.DataFrame:
-    """One row per species, site and decade for every site: the shift warming alone predicts,
-    using the site's full temperature record (every year, not only years with bloom records)."""
-    spring = load_spring_temps()
-    slopes = species_sensitivity()
-    base = spring[spring["Year"].between(*BASELINE_YEARS)].groupby("Site_ID")["temp_F"].mean()
-    later = spring[spring["Year"] > BASELINE_YEARS[1]].assign(decade=lambda t: decade_of(t["Year"]))
-    by_decade = later.groupby(["Site_ID", "decade"])["temp_F"].mean().reset_index()
-    by_decade["warming_F"] = by_decade["temp_F"] - by_decade["Site_ID"].map(base)
-
-    sites = load_blooms()[["species", "Site_ID", "State", "Region"]].drop_duplicates(["species", "Site_ID"])
-    out = sites.merge(by_decade[["Site_ID", "decade", "warming_F"]], on="Site_ID")
-    out["predicted_days"] = out["species"].map(slopes) * out["warming_F"]
-    coords = spring.drop_duplicates("Site_ID").set_index("Site_ID")[["Longitude", "Latitude"]]
-    return out.join(coords, on="Site_ID")
-
-
-def summarize(obs: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
-    """Per decade: average observed shift (with 95% range across sites), the prediction for
-    those same sites, and the prediction for every site."""
-    rows = []
-    for decade in DECADES:
-        o = obs[obs["decade"] == decade]
-        p = pred[pred["decade"] == decade]
-        n = len(o)
-        enough = n >= MIN_SITES_OBSERVED
-        half = 1.96 * o["observed_days"].std(ddof=1) / np.sqrt(n) if n >= 2 else np.nan
-        rows.append(dict(
-            decade=decade, n_observed=n,
-            observed=o["observed_days"].mean() if enough else np.nan,
-            observed_half_range=half if enough else np.nan,
-            predicted_same_sites=o["predicted_days"].mean() if enough else np.nan,
-            predicted_all_sites=p["predicted_days"].mean() if len(p) else np.nan,
-            warming_all_sites=p["warming_F"].mean() if len(p) else np.nan,
-            n_all_sites=len(p),
-        ))
-    return pd.DataFrame(rows)
+def signed(value: float, decimals: int = 1) -> str:
+    rounded = round(value, decimals)
+    return f"{0:.{decimals}f}" if rounded == 0 else f"{rounded:+.{decimals}f}"
 
 
 def days_text(days: float) -> str:
-    """-4.6 -> '4.6 days earlier', +1.2 -> '1.2 days later'."""
-    if pd.isna(days):
-        return "—"
     if round(days, 1) == 0:
         return "no change"
-    return f"{abs(days):.1f} days {'earlier' if days < 0 else 'later'}"
+    return f"{abs(days):.1f} days {'earlier' if days > 0 else 'later'}"
 
 
 # --------------------------------------------------------------------------
-# Numbers for the calendar and the reality check
+# Equation strip and styles (same look as pages 1 and 2)
 # --------------------------------------------------------------------------
-@st.cache_data
-def bloom_windows() -> pd.DataFrame:
-    """Each species' usual bloom window under 1950–1979 springs: every site-year's first bloom,
-    adjusted to the site's 1950–1979 spring temperature, then the middle half (25th–75th
-    percentile) of those dates."""
-    blooms = load_blooms()
-    slopes = species_sensitivity()
-    spring = load_spring_temps()
-    base_temp = spring[spring["Year"].between(*BASELINE_YEARS)].groupby("Site_ID")["temp_F"].mean()
-    adjusted = blooms["bloom_doy"] - blooms["species"].map(slopes) * (blooms["temp_F"] - blooms["Site_ID"].map(base_temp))
-    return (
-        blooms.assign(adjusted=adjusted)
-        .groupby("species")["adjusted"]
-        .quantile([0.25, 0.75]).unstack()
-        .rename(columns={0.25: "start", 0.75: "end"})
-    )
+PAGE_CSS = """
+<style>
+.eq { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: stretch;
+      border: 1px solid #E1E5E1; border-radius: 14px; padding: 10px 12px; background: #FFFFFF; }
+.eq-box { border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+.eq-on { border: 2px solid #16201B; }
+.eq-done { border: 1px solid #E1E5E1; background: #F5F6F3; }
+.eq-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #5B6660; }
+.eq-on .eq-lab { color: #2E7D4F; }
+.eq-v { font-size: 1.6rem; font-weight: 700; line-height: 1.2; color: #16201B; }
+.eq-on .eq-v { color: #1F5F3A; }
+.eq-cap { font-size: 0.82rem; color: #4A554F; }
+.eq-op { display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: #7A847E; }
+/* Keep the equation strip pinned below Streamlit's top bar while the page scrolls */
+div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > .st-key-equation),
+div[data-testid="stLayoutWrapper"]:has(> .st-key-equation),
+.st-key-equation { position: sticky; top: 3.75rem; z-index: 999; background: #FFFFFF; }
+.st-key-equation { padding: 6px 0 8px; }
+.answer { background: #FFF6EC; border: 1px solid #F2D3A6; border-radius: 14px; padding: 16px 20px;
+          display: flex; flex-direction: column; gap: 8px; }
+.answer-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #93320F; }
+.answer-big { font-size: 1.2rem; font-weight: 600; line-height: 1.35; color: #16201B; }
+.answer-why { font-size: 0.92rem; line-height: 1.5; color: #4A554F; }
+.st-key-species3 [data-testid="stWidgetLabel"] p,
+.st-key-region3 [data-testid="stWidgetLabel"] p,
+.st-key-compare3 [data-testid="stWidgetLabel"] p { font-size: 1.5rem; }
+</style>
+"""
 
 
-def doy_label(doy: float) -> str:
-    from datetime import date, timedelta
-    d = date(2025, 1, 1) + timedelta(days=int(round(doy)) - 1)
-    return f"{d:%b} {d.day}"
-
-
-def shift_label(days: float, warming: float) -> str:
-    if round(days) == 0:
-        text = "no change"
+def equation_html(dt: float, dt_sites: int, res: dict | None, shift: dict | None,
+                  region: str, species_label: str) -> str:
+    where = "the four regions" if region == ALL else f"the {region}"
+    sens_v = "n/a" if res is None else f"{res['days_per_F']:.1f} days per °F"
+    sens_cap = (f"Not enough {species_label.lower()} sites in {where}" if res is None
+                else f"{species_label} in {where} · from page 2")
+    if shift is None:
+        res_v, res_cap = "n/a", "Needs a sensitivity for this species and region"
     else:
-        text = f"{abs(days):.0f} days {'earlier' if days < 0 else 'later'}"
-    return f"{text} ({warming:+.1f} °F)"
-
-
-# --------------------------------------------------------------------------
-# Charts
-# --------------------------------------------------------------------------
-def calendar_figure(rows: pd.DataFrame, decade: int) -> go.Figure:
-    """One row per species: wide gray bar = 1950s window, thin green bar = the window moved by
-    the decade's expected shift. The label on the right gives the shift and the warming."""
-    names = rows["label"].tolist()[::-1]                 # first species at the top
-    fig = go.Figure()
-    fig.add_trace(go.Bar(
-        y=rows["label"], x=rows["end"] - rows["start"], base=rows["start"], orientation="h",
-        width=0.55, marker=dict(color=GREEN_PALE, cornerradius=12), name=BASELINE_LABEL,
-        customdata=np.stack([rows["start"].map(doy_label), rows["end"].map(doy_label)], axis=-1),
-        hovertemplate="<b>%{y}</b><br>" + BASELINE_LABEL + ": %{customdata[0]} – %{customdata[1]}<extra></extra>",
-    ))
-    fig.add_trace(go.Bar(
-        y=rows["label"], x=rows["end"] - rows["start"], base=rows["start"] + rows["shift"], orientation="h",
-        width=0.25, marker=dict(color=GREEN, cornerradius=6), name=decade_label(decade),
-        customdata=np.stack([(rows["start"] + rows["shift"]).map(doy_label),
-                             (rows["end"] + rows["shift"]).map(doy_label), rows["text"]], axis=-1),
-        hovertemplate="<b>%{y}</b><br>" + decade_label(decade) + ": %{customdata[0]} – %{customdata[1]}"
-                      "<br>%{customdata[2]}<extra></extra>",
-    ))
-    for _, r in rows.iterrows():
-        fig.add_annotation(text=f"<b>{r['text']}</b>", x=1.0, xref="paper", xanchor="left", y=r["label"],
-                           showarrow=False, font=dict(size=13, color=INK), xshift=10)
-    month_starts = [60, 91, 121, 152]
-    fig.update_layout(
-        barmode="overlay", height=90 + 62 * len(rows), margin=dict(l=10, r=175, t=34, b=10),
-        plot_bgcolor="white", hoverlabel=HOVER_LABEL, showlegend=False,
-        xaxis=dict(range=list(CALENDAR_DAYS), tickvals=month_starts, ticktext=["Mar", "Apr", "May", "Jun"],
-                   side="top", gridcolor="#F1F3F1", showgrid=True, fixedrange=True, tickfont=dict(color=MUTED)),
-        yaxis=dict(categoryorder="array", categoryarray=names, fixedrange=True, automargin=True,
-                   tickfont=dict(size=14, color=INK), ticksuffix="  "),
-    )
-    return fig
-
-
-def reality_check_figure(summary: pd.DataFrame) -> go.Figure:
-    """Lilac: observed shift (dots) against the shift warming predicts for the same sites (line)."""
-    s = summary.dropna(subset=["observed"])
-    labels = [decade_label(d).split(" ")[0] for d in s["decade"]]
-    fig = go.Figure()
-    fig.add_hline(y=0, line_color="#E1D3C2", line_width=1)
-    fig.add_trace(go.Scatter(
-        x=labels, y=s["predicted_same_sites"], mode="lines", line=dict(color=INK, width=2), name="Predicted",
-        hovertemplate="%{x}: predicted %{y:+.1f} days<extra></extra>",
-    ))
-    fig.add_trace(go.Scatter(
-        x=labels, y=s["observed"], mode="markers", marker=dict(size=10, color=GREEN), name="Observed",
-        customdata=s["n_observed"],
-        hovertemplate="%{x}: observed %{y:+.1f} days<br>%{customdata} sites<extra></extra>",
-    ))
-    fig.update_layout(
-        height=150, margin=dict(l=0, r=0, t=6, b=0), plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
-        showlegend=False, hoverlabel=HOVER_LABEL,
-        xaxis=dict(fixedrange=True, tickfont=dict(size=11, color=MUTED)),
-        yaxis=dict(fixedrange=True, ticksuffix=" d", tickfont=dict(size=10, color=MUTED), gridcolor="#F1E6D6",
-                   zeroline=False),
-    )
-    return fig
-
-
-def shift_map_figure(points: pd.DataFrame) -> go.Figure:
-    """Every species-site: green dots, darker = more days earlier; orange = later."""
-    fig = go.Figure()
-    fig.add_trace(go.Choropleth(
-        locations=LOWER_48, locationmode="USA-states", z=[0] * len(LOWER_48),
-        colorscale=[[0, LAND_COLOR], [1, LAND_COLOR]], showscale=False,
-        marker_line_color=STATE_LINE_COLOR, marker_line_width=0.5, hoverinfo="skip",
-    ))
-    earlier = points[points["predicted_days"] <= 0]
-    later = points[points["predicted_days"] > 0]
-    for d, color in [(earlier, None), (later, ORANGE)]:
-        if d.empty:
-            continue
-        marker = dict(size=10, line=dict(width=0.75, color="white"))
-        if color is None:   # earlier: pale → dark green with the number of days
-            marker.update(color=(-d["predicted_days"]).clip(0, SHIFT_LIMIT_DAYS).tolist(),
-                          colorscale=[[0, "#E3EFE7"], [1, GREEN]], cmin=0, cmax=SHIFT_LIMIT_DAYS, showscale=False)
-        else:
-            marker.update(color=color, opacity=0.85)
-        fig.add_trace(go.Scattergeo(
-            lon=d["Longitude"].tolist(), lat=d["Latitude"].tolist(), mode="markers", marker=marker,
-            customdata=np.stack([d["Site_ID"].astype(str), d["State"].fillna("—"), d["label"],
-                                 d["predicted_days"].map(days_text), d["warming_F"].map("{:+.1f}".format)],
-                                axis=-1).tolist(),
-            hovertemplate="<b>Site S%{customdata[0]}</b> (%{customdata[1]}) · %{customdata[2]}<br>"
-                          "Expected %{customdata[3]}<br>Spring %{customdata[4]} °F vs " + BASELINE_LABEL
-                          + "<extra></extra>",
-            showlegend=False,
-        ))
-    fig.update_geos(
-        scope="usa", projection_type="albers usa",
-        showland=False, showsubunits=False, showcountries=False, showcoastlines=False,
-        showlakes=False, bgcolor="rgba(0,0,0,0)", fitbounds="locations",
-    )
-    fig.update_layout(height=400, margin=dict(l=0, r=0, t=0, b=0), dragmode=False, hoverlabel=HOVER_LABEL)
-    return fig
-
-
-MAP_LEGEND = f"""
-<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#4A554F;flex-wrap:wrap">
-  <span style="width:12px;height:12px;border-radius:6px;background:{ORANGE};display:inline-block"></span><span>later</span>
-  <span style="margin-left:8px">no change</span>
-  {"".join(f'<span style="width:24px;height:10px;border-radius:2px;background:{GREEN};opacity:{o};display:inline-block"></span>'
-           for o in [0.12, 0.3, 0.48, 0.65, 0.82, 1])}
-  <span>{SHIFT_LIMIT_DAYS}+ days earlier</span>
+        res_v = days_text(shift["days"])
+        res_cap = (f"{species_label} in {where} now vs a {BASELINE_LABEL} climate "
+                   f"(range {shift['low']:.1f} to {shift['high']:.1f} days)")
+    return f"""
+<div class="eq" role="group" aria-label="The equation this site builds">
+  <div class="eq-box eq-done">
+    <span class="eq-lab">1 · Climate clock: ΔT</span>
+    <span class="eq-v">{signed(dt, 1)} °F</span>
+    <span class="eq-cap">Spring {FLOWER_LABEL} vs {BASELINE_LABEL}, {where} · from page 1</span>
+  </div>
+  <span class="eq-op" aria-hidden="true">×</span>
+  <div class="eq-box eq-done">
+    <span class="eq-lab">2 · Plant clock: sensitivity</span>
+    <span class="eq-v">{sens_v}</span>
+    <span class="eq-cap">{sens_cap}</span>
+  </div>
+  <span class="eq-op" aria-hidden="true">=</span>
+  <div class="eq-box eq-on">
+    <span class="eq-lab">3 · Bloom shift</span>
+    <span class="eq-v">{res_v}</span>
+    <span class="eq-cap">{res_cap}</span>
+  </div>
 </div>
 """
 
 
 # --------------------------------------------------------------------------
+# Charts
+# --------------------------------------------------------------------------
+def stripes_pair_figure(series: pd.DataFrame, sens: float, sens_note: str) -> go.Figure:
+    """Top: the page 1 temperature stripes. Bottom: the same springs turned into expected
+    bloom shifts (anomaly × sensitivity). Both rows use page 1's colors: red is a warmer
+    spring on top and the earlier bloom it brings below; blue is cooler and later.
+    The bottom row's scale is fixed in days, so a more sensitive species shows darker colors."""
+    years = series["Year"]
+    temp = series["anomaly_F"]
+    days = temp * sens
+    fig = make_subplots(
+        rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.22,
+        subplot_titles=[
+            f"<b>Spring temperature</b>  vs {BASELINE_LABEL} (page 1)",
+            f"<b>Expected bloom shift</b>  × {sens_note}",
+        ],
+    )
+    bar = dict(orientation="v", x=1.02, xanchor="left", len=0.36, thickness=10, outlinewidth=0)
+    fig.add_trace(go.Heatmap(
+        x=years, y=["t"], z=[temp.round(2)], text=[temp.map(lambda v: signed(v, 1))],
+        colorscale=TEMP_COLORS, zmin=-TEMP_LIMIT_F, zmax=TEMP_LIMIT_F, zmid=0,
+        colorbar=dict(**bar, y=0.82, yanchor="middle", tickvals=[-3, 0, 3],
+                      ticktext=["−3 °F cooler", "0", "+3 °F warmer"]),
+        hovertemplate="<b>Spring %{x}</b><br>%{text} °F vs " + BASELINE_LABEL + "<extra></extra>",
+    ), row=1, col=1)
+    fig.add_trace(go.Heatmap(
+        x=years, y=["d"], z=[days.round(2)], text=[days.map(days_text)],
+        colorscale=TEMP_COLORS, zmin=-DAYS_LIMIT, zmax=DAYS_LIMIT, zmid=0,
+        colorbar=dict(**bar, y=0.18, yanchor="middle", tickvals=[-8, 0, 8],
+                      ticktext=["8 days later", "0", "8 days earlier"]),
+        hovertemplate="<b>Spring %{x}</b><br>Expected bloom: %{text}<extra></extra>",
+    ), row=2, col=1)
+    for ann in fig.layout.annotations:
+        ann.update(x=0, xanchor="left", font=dict(size=13, color=INK))
+    fig.update_xaxes(showticklabels=False, ticks="", fixedrange=True)
+    fig.update_xaxes(showticklabels=True, ticks="outside", row=2, col=1,
+                     tickvals=sorted(set(range(1990, int(years.max()) + 1, 10)) | {int(years.min()), int(years.max())}))
+    fig.update_yaxes(visible=False, fixedrange=True)
+    fig.update_layout(height=290, margin=dict(l=16, r=120, t=30, b=30), plot_bgcolor="white", hoverlabel=HOVER_LABEL)
+    return fig
+
+
+def shift_bars_figure(rows: list[dict], highlight: str) -> go.Figure:
+    """One bar per region (or species): expected days earlier, with its range. Sorted, biggest on top."""
+    have = sorted([r for r in rows if r["shift"] is not None], key=lambda r: r["shift"]["days"])
+    none = [r for r in rows if r["shift"] is None]
+    order = [r["name"] for r in none] + [r["name"] for r in have]      # bottom to top
+    fig = go.Figure()
+    if have:
+        fig.add_trace(go.Bar(
+            y=[r["name"] for r in have], x=[r["shift"]["days"] for r in have], orientation="h",
+            marker=dict(color=[GREEN if r["name"] == highlight else GREEN_LIGHT for r in have], cornerradius=4),
+            error_x=dict(type="data", symmetric=False, color="#5B6660", thickness=1.5, width=5,
+                         array=[r["shift"]["high"] - r["shift"]["days"] for r in have],
+                         arrayminus=[r["shift"]["days"] - r["shift"]["low"] for r in have]),
+            customdata=[[r["shift"]["low"], r["shift"]["high"], r["shift"]["n_sites"]] for r in have],
+            hovertemplate=("<b>%{y}</b><br>%{x:.1f} days earlier<br>range %{customdata[0]:.1f} to "
+                           "%{customdata[1]:.1f}<br>%{customdata[2]} flower sites<extra></extra>"),
+            showlegend=False,
+        ))
+    # The numbers sit in a column to the right of the chart, clear of the bars and range lines
+    for r in have:
+        fig.add_annotation(
+            x=1.01, xref="paper", y=r["name"], yref="y", xanchor="left", showarrow=False, align="left",
+            text=(f"<b>{r['shift']['days']:.1f} days</b><br><span style='color:#5B6660'>"
+                  f"{signed(r['shift']['dt'], 1)} °F × {r['shift']['sens']:.1f}</span>"),
+            font=dict(size=12, color=INK),
+        )
+    if none:
+        fig.add_trace(go.Scatter(
+            y=[r["name"] for r in none], x=[0.1] * len(none), mode="text",
+            text=["Not enough sites"] * len(none), textposition="middle right",
+            textfont=dict(color="#8A948E", size=12), hoverinfo="skip", showlegend=False,
+        ))
+    top = max([r["shift"]["high"] for r in have] + [4.0])
+    bottom = min([r["shift"]["low"] for r in have] + [0.0])
+    fig.update_layout(
+        height=70 + 46 * max(len(rows), 1),
+        margin=dict(l=10, r=110, t=10, b=46), plot_bgcolor="white", hoverlabel=HOVER_LABEL,
+        xaxis=dict(title="Days earlier than in a 1950–1979 climate", range=[min(bottom - 0.5, -0.5), top + 0.5],
+                   zeroline=True, zerolinecolor="#9AA39E", gridcolor="#EEF0EE", fixedrange=True),
+        yaxis=dict(categoryorder="array", categoryarray=order, fixedrange=True,
+                   tickfont=dict(size=14, color=INK), automargin=True, ticksuffix="  "),
+        bargap=0.35,
+    )
+    return fig
+
+
+def answer_html(rows: list[dict], compare: str, fixed_name: str) -> str:
+    """The takeaway: how big the gap is, and whether climate (ΔT) or plants (sensitivity) drive it."""
+    have = [r for r in rows if r["shift"] is not None]
+    if len(have) < 2:
+        return ('<div class="answer"><span class="answer-lab">The answer</span>'
+                '<span class="answer-big">Not enough data to compare here.</span>'
+                '<span class="answer-why">Pick another species or region with estimates in at least two places.</span></div>')
+    days = [r["shift"]["days"] for r in have]
+    top = max(have, key=lambda r: r["shift"]["days"])
+    low = min(have, key=lambda r: r["shift"]["days"])
+    if compare == "regions":
+        big = (f"The same plant, {fixed_name.lower()}, is expected to bloom "
+               f"{min(days):.1f} to {max(days):.1f} days earlier, depending on the region.")
+        dts = [r["shift"]["dt"] for r in have]
+        sens = [r["shift"]["sens"] for r in have]
+        warm_ratio = max(dts) / min(dts) if min(dts) > 0 else float("inf")
+        sens_ratio = max(sens) / min(sens) if min(sens) > 0 else float("inf")
+        driver = (
+            f"Warming ranges {min(dts):.1f} to {max(dts):.1f} °F across regions and sensitivity "
+            f"{min(sens):.1f} to {max(sens):.1f} days per °F. "
+            + ("Warming differs more than the plant's response does, so region matters mainly through its climate."
+               if warm_ratio > sens_ratio else
+               "Here the plant's response differs as much as warming does, so both clocks matter. "
+               "Check the ranges: some regional estimates rest on few sites.")
+        )
+    else:
+        big = (f"In {'the four regions' if fixed_name == ALL else 'the ' + fixed_name}, the species are expected to bloom "
+               f"{min(days):.1f} to {max(days):.1f} days earlier.")
+        driver = ("They share one climate here, so the differences come only from how strongly each species "
+                  "responds to warmth. Switch to comparing regions to see how much place matters.")
+    why = f"Biggest shift: {top['name']} ({top['shift']['days']:.1f} days). Smallest: {low['name']} ({low['shift']['days']:.1f} days). {driver}"
+    return (f'<div class="answer"><span class="answer-lab">Does region matter?</span>'
+            f'<span class="answer-big">{big}</span><span class="answer-why">{why}</span></div>')
+
+
+# --------------------------------------------------------------------------
 # Page
 # --------------------------------------------------------------------------
-st.set_page_config(page_title="Two Clocks · Keeping pace", layout="wide")
-st.markdown(
-    """
-    <style>
-    .st-key-pace_decade [data-testid="stWidgetLabel"] p { font-size: 1rem; font-weight: 600; }
-    .kp-step { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #2E7D4F; }
-    .kp-card-title { font-size: 17px; font-weight: 600; margin: 0; }
-    .kp-card-note { font-size: 12px; color: #5B6660; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+st.set_page_config(page_title="Two Clocks · Bloom shift", layout="wide")
+st.markdown(PAGE_CSS, unsafe_allow_html=True)
 
-st.markdown('<span class="kp-step">Step 3 · Keeping pace</span>', unsafe_allow_html=True)
-st.title("Who has moved earlier since the 1950s, and who hasn't?")
+st.caption("STEP 3 · PUTTING THE CLOCKS TOGETHER")
+st.title("So how far have blooms moved, and does region matter?")
 st.write(
-    f"Expected shift = how much spring (March–June) warmed at each site since {BASELINE_LABEL} × how "
-    "sensitive the species is. Step through the decades to watch the calendar move."
+    "Multiply the two clocks: how much warmer spring has been in the flower years than in "
+    f"{BASELINE_LABEL} (page 1), times how many days earlier a species blooms per °F (page 2). "
+    f"The result is how many days earlier it is expected to bloom now than in a {BASELINE_LABEL} climate."
 )
 
-blooms = load_blooms()
-slopes = species_sensitivity()
-pred_all = predicted_shifts()
-obs_all = observed_shifts()
-windows = bloom_windows()
-species_order = [s for s in SPECIES if s in set(blooms["species"])]
+spring = load_spring_anomalies()
+data = load_site_years()
+
+try:
+    equation_slot = st.container(key="equation")
+except TypeError:                     # older Streamlit: no key, so the strip just scrolls
+    equation_slot = st.container()
+
+# Species in the same order as page 2 (most sensitive first), only those with an estimate
+national = {s: sensitivity(data[data["species"] == s]) for s in SPECIES}
+species_order = sorted((s for s, r in national.items() if r is not None), key=lambda s: -national[s]["days_per_F"])
+labels = {s: SPECIES[s]["label"] for s in species_order}
 
 
-def _keep_decade() -> None:
-    """Clicking the selected decade again keeps it selected."""
-    if st.session_state.get("pace_decade") is None:
-        st.session_state["pace_decade"] = DECADES[-1]
+def _keep_a_choice(key: str, fallback: str) -> None:
+    if st.session_state.get(key) is None:
+        st.session_state[key] = fallback
 
 
-if "pace_decade" not in st.session_state:
-    st.session_state["pace_decade"] = DECADES[-1]
-decade = st.segmented_control(
-    f"Compare {BASELINE_LABEL} with", DECADES, format_func=lambda d: decade_label(d).split(" ")[0],
-    key="pace_decade", on_change=_keep_decade,
-) or DECADES[-1]
-dec_name = decade_label(decade).split(" ")[0]
+if st.session_state.get("species3") not in species_order:
+    st.session_state["species3"] = "common lilac" if "common lilac" in species_order else species_order[0]
+species = st.segmented_control(
+    "**Species**", species_order, format_func=labels.get, key="species3",
+    on_change=_keep_a_choice, args=("species3", species_order[0]),
+) or species_order[0]
 
-# One row per species for the calendar: 1950s window, the decade's expected shift and warming
-rows = []
-for s in species_order:
-    p = pred_all[(pred_all["species"] == s) & (pred_all["decade"] == decade)]
-    shift, warming = p["predicted_days"].mean(), p["warming_F"].mean()
-    rows.append(dict(species=s, label=SPECIES[s]["label"], start=windows.loc[s, "start"], end=windows.loc[s, "end"],
-                     shift=shift, warming=warming, text=shift_label(shift, warming)))
-rows = pd.DataFrame(rows).sort_values("start")          # earliest bloomer first
+regions_present = [r for r in REGIONS if r in set(spring["Region"])]
+if "region3" not in st.session_state:
+    st.session_state["region3"] = ALL
+region = st.segmented_control(
+    "**Region**", [ALL] + regions_present, key="region3",
+    on_change=_keep_a_choice, args=("region3", ALL),
+) or ALL
 
-left, right = st.columns([6, 5], gap="large")
+# The three numbers for the chosen species and region
+dt, dt_sites = delta_t(spring, region)
+res = sensitivity(in_region(data, region)[in_region(data, region)["species"] == species])
+shift = bloom_shift(dt, res)
+with equation_slot:
+    st.markdown(equation_html(dt, dt_sites, res, shift, region, labels[species]), unsafe_allow_html=True)
 
+# ---- 1. From warmer springs to earlier blooms ----------------------------------
+where = "the four regions" if region == ALL else f"the {region}"
+st.subheader(f"{labels[species]} · {where}: from warmer springs to earlier blooms")
+if res is None:
+    st.info(f"Not enough {labels[species].lower()} sites in {where} for a sensitivity. "
+            "Pick another species or region.")
+else:
+    st.plotly_chart(
+        stripes_pair_figure(yearly_anomaly(spring, region), res["days_per_F"],
+                            f"{res['days_per_F']:.1f} days per °F (page 2)"),
+        use_container_width=True, config={"displayModeBar": False},
+    )
+    st.caption(
+        "Each bar is one spring. Top: how much warmer (red) or cooler (blue) it was than "
+        f"{BASELINE_LABEL}. Bottom: the same spring times the sensitivity, as days earlier (red) "
+        "or later (blue) than a typical bloom in that climate. Same pattern, new units: "
+        "the plant clock follows the climate clock."
+    )
+
+# ---- 2. Does region matter? ----------------------------------------------------
+st.subheader("Does region make a difference?")
+if "compare3" not in st.session_state:
+    st.session_state["compare3"] = "regions"
+compare = st.segmented_control(
+    "**Compare**", ["regions", "species"], key="compare3",
+    format_func={"regions": f"{labels[species]} in every region",
+                 "species": f"Every species in {where}"}.get,
+    on_change=_keep_a_choice, args=("compare3", "regions"),
+) or "regions"
+
+if compare == "regions":
+    rows = []
+    for r in regions_present:
+        r_dt, _ = delta_t(spring, r)
+        r_res = sensitivity(data[(data["Region"] == r) & (data["species"] == species)])
+        rows.append(dict(name=r, shift=bloom_shift(r_dt, r_res)))
+    highlight, fixed = region, labels[species]
+else:
+    sub = in_region(data, region)
+    rows = [dict(name=labels[s], shift=bloom_shift(dt, sensitivity(sub[sub["species"] == s]))) for s in species_order]
+    highlight, fixed = labels[species], region
+
+left, right = st.columns([3, 2], gap="large")
 with left:
-    with st.container(border=True):
-        t1, t2 = st.columns([3, 2])
-        t1.markdown(f'<p class="kp-card-title">Expected bloom, 1950s vs {dec_name}</p>', unsafe_allow_html=True)
-        t2.markdown(f'<p class="kp-card-note" style="text-align:right">Gray = 1950s · green = {dec_name}</p>',
-                    unsafe_allow_html=True)
-        st.plotly_chart(calendar_figure(rows, decade), use_container_width=True, config={"displayModeBar": False})
-        st.markdown(
-            '<span class="kp-card-note">Bars span the middle half of first-bloom dates across each species\' sites, '
-            f"under {BASELINE_LABEL} springs. Red maple's eastern sites barely warmed until the 2010s.</span>",
-            unsafe_allow_html=True,
-        )
-
-        # Reality check: lilac, observed vs predicted at the same sites
-        lilac = summarize(obs_all[obs_all["species"] == "common lilac"], pred_all[pred_all["species"] == "common lilac"])
-        observed = lilac.dropna(subset=["observed"])
-        if not observed.empty:
-            # describe the chosen decade if it has observations, otherwise the last observed decade
-            pick = observed[observed["decade"] == decade]
-            r = (pick if not pick.empty else observed).iloc[-1]
-            note = "" if not pick.empty else f" No sites were watched both then and in the {dec_name}, so this shows the last decade that has them."
-            st.markdown(
-                """<style>.st-key-reality { background:#FFF6EC; border:1px solid #F2D3A6; border-radius:10px;
-                   padding:12px 14px; }</style>""",
-                unsafe_allow_html=True,
-            )
-            with st.container(key="reality"):
-                c1, c2, c3 = st.columns([6, 5, 2], vertical_alignment="center")
-                c1.markdown(
-                    f"**Reality check: lilac, 1950s → {decade_label(int(r['decade'])).split(' ')[0]}**  \n"
-                    f'<span class="kp-card-note">Observed blooms moved about {abs(r["observed"]):.0f} days '
-                    f'{"earlier" if r["observed"] < 0 else "later"}; warming alone predicts about '
-                    f'{abs(r["predicted_same_sites"]):.0f} at the same {int(r["n_observed"])} sites.{note}</span>',
-                    unsafe_allow_html=True,
-                )
-                c2.plotly_chart(reality_check_figure(lilac), use_container_width=True, config={"displayModeBar": False})
-                c3.markdown('<span class="kp-card-note">Line = predicted<br>Dots = observed<br>Lower = earlier</span>',
-                            unsafe_allow_html=True)
-
+    st.plotly_chart(shift_bars_figure(rows, highlight), use_container_width=True, config={"displayModeBar": False})
+    st.caption(
+        "Bar = expected days earlier than in a 1950–1979 climate (ΔT × sensitivity, shown on the right). "
+        "Line = range from the sensitivity's 95% range. "
+        f"A {'region' if compare == 'regions' else 'species'} needs at least {MIN_SITES_FOR_ESTIMATE} "
+        "flower sites for an estimate."
+    )
 with right:
-    with st.container(border=True):
-        st.markdown(f'<p class="kp-card-title">Expected shift by site, 1950s → {dec_name}</p>'
-                    '<span class="kp-card-note">Lilac and honeysuckle sites mostly in the West, red maple in the '
-                    "East · darker = earlier</span>", unsafe_allow_html=True)
-        points = pred_all[pred_all["decade"] == decade].assign(label=lambda d: d["species"].map(lambda s: SPECIES[s]["label"]))
-        st.plotly_chart(shift_map_figure(points), use_container_width=True, config={"displayModeBar": False})
-        st.markdown(MAP_LEGEND, unsafe_allow_html=True)
+    st.markdown(answer_html(rows, compare, fixed), unsafe_allow_html=True)
 
 with st.expander("How this is calculated"):
     st.markdown(
         f"""
-- **Sensitivity** (from the Plant clock): days of bloom shift per °F of March–June warmth,
-  measured within each site, all regions together — lilac {abs(slopes.get('common lilac', np.nan)):.1f},
-  honeysuckle {abs(slopes.get('Arnold Red honeysuckle', np.nan)):.1f}, red maple
-  {abs(slopes.get('red maple', np.nan)):.1f} days earlier per °F.
-- **Expected shift** at a site = sensitivity × (its average March–June temperature in the decade −
-  in {BASELINE_LABEL}). The calendar and the label use the average over all of the species' sites.
-- **1950s window (gray):** every recorded first bloom, adjusted to what it would have been in that
-  site's {BASELINE_LABEL} spring, then the middle half of those dates. The green bar is the same
-  window moved by the decade's expected shift.
-- **Reality check:** at lilac sites watched both in {BASELINE_LABEL} and later (at least
-  {MIN_BASELINE_YEARS} early years, and at least {MIN_SITES_OBSERVED} sites per decade), the real
-  change in first bloom against the shift warming predicts for those same years.
-- **Why they can differ:** plants respond to more than spring temperature; the historical records
-  count "first bloom" and the modern ones "open flowers"; and the sites still reporting later may
-  not be typical.
+- **ΔT (page 1):** for each site, the average spring (March–June) temperature in {FLOWER_LABEL}
+  minus its own {BASELINE_LABEL} average, then averaged over the region's sites. Sites need at
+  least {MIN_FLOWER_YEARS} springs in {FLOWER_LABEL}.
+- **Sensitivity (page 2):** days earlier per 1 °F warmer spring, from comparing each site's warm
+  and cool years with its own average.
+- **Bloom shift:** ΔT × sensitivity, for the same region. Its range uses the sensitivity's 95%
+  range; the uncertainty in ΔT is smaller and isn't included.
+- **Bloom-shift stripes:** each spring's temperature difference from {BASELINE_LABEL} times the
+  sensitivity: how much earlier that spring's warmth alone would move the bloom.
+- **These are expected shifts, not observed ones.** None of the species has bloom records from
+  {BASELINE_LABEL} in these regions, so the shift is worked out from the two clocks rather than
+  measured. It assumes plants respond to long-term warming the way they respond to a warm year.
 """
     )

@@ -7,13 +7,15 @@ first per site and then averaged across the sites in the chosen region. The base
 years themselves aren't drawn: the bars start in 1980.
 The page covers the four eastern regions where most of the flower data is.
 
-Run on its own with:   streamlit run pages/1_Climate_clock.py
+Part of the Two Clocks site: start it with   streamlit run app.py
 Needs:                 pip install streamlit pandas numpy plotly
 """
 
 from __future__ import annotations
 
 import json
+import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -56,7 +58,12 @@ SHOW_LABEL = f"{SHOW_YEARS[0]}–{SHOW_YEARS[1]}"
 FLOWER_YEARS = (2009, 2025)          # the years with flower records: ΔT compares these springs with the baseline
 FLOWER_LABEL = f"{FLOWER_YEARS[0]}–{FLOWER_YEARS[1]}"
 MIN_FLOWER_YEARS = 10                # a site needs this many springs in FLOWER_YEARS to count toward ΔT
-NEXT_PAGE = "pages/2_Plant_clock.py" # the "next" link at the bottom of the page (path from the app's main folder)
+NEXT_PAGE = "2.plant_sensitivity.py"       # the "next" link at the bottom of the page (file name, in this folder)
+# Choices shared by all three pages. Streamlit forgets a widget's value when you leave its page,
+# so each page copies its choice into these plain keys, and reads them back when it opens.
+SHARED_REGION = "shared_region"      # Region: pages 1, 2 and 3
+SHARED_SPECIES = "shared_species"    # Species: pages 2 and 3
+
 COLOR_LIMIT_F = 3.0                  # anomalies beyond ±3 °F get the darkest color
 SITE_DT_LIMIT_F = 2.5                # map: site ΔT beyond ±2.5 °F gets the darkest color
 DOT_OUTLINE_WIDTH = 0.75             # map: slight gray outline on every dot
@@ -563,6 +570,14 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
 # The map is a small Streamlit component: region_map/index.html draws it with plotly.js
 # (zooming, the hover outline and the zoom-out limit live there). Unlike a plain HTML
 # block, it keeps the user's zoom when the page reruns for other reasons.
+# Streamlit names a component after the Python module that declares it. A page inside a
+# multipage app isn't a normal module, so on some Python versions (3.13 for one) Streamlit
+# can't find it and stops with "module is None". Registering this file under its own module
+# name first fixes that, and changes nothing where it already worked.
+if "two_clocks_page1" not in sys.modules:
+    _this_page = types.ModuleType("two_clocks_page1")
+    _this_page.__file__ = __file__
+    sys.modules["two_clocks_page1"] = _this_page
 _region_map = components.declare_component("region_map", path=str(MAP_COMPONENT_DIR))
 
 
@@ -577,6 +592,46 @@ def show_region_map(fig: go.Figure) -> None:
         hover_outline=dict(color=HOVER_OUTLINE, width=HOVER_OUTLINE_WIDTH, grow=HOVER_SIZE / DOT_SIZE),
         key="region_map", default=None,
     )
+
+
+# ---- Links between the pages ---------------------------------------------------
+PAGE_LINK_CSS = """
+<style>
+div[data-testid="stPageLink"] a { border: 1px solid #C9D0CB; border-radius: 999px; padding: 6px 16px;
+                                  background: #FFFFFF; width: fit-content; }
+div[data-testid="stPageLink"] a:hover { border-color: #2E7D4F; background: #F1F7F3; }
+div[data-testid="stPageLink"] a p { font-weight: 600; }
+</style>
+"""
+
+
+def link_to(file_name: str, label: str) -> bool:
+    """A button-like link to another page of the site. Tries, in order: the page as app.py
+    registered it, its file name next to app.py, and its full path on disk.
+    Returns False when no link could be made (for example when this page is run on its own)."""
+    registered = st.session_state.get("two_clocks_pages", {}).get(file_name)
+    here = Path(__file__).resolve().parent
+    for target in (registered, file_name, str(here / file_name)):
+        if target is None:
+            continue
+        try:
+            st.page_link(target, label=label)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def page_links(links: list[tuple[str, str]]) -> None:
+    """A row of links at the bottom of the page, or a note on how to make them work."""
+    st.markdown(PAGE_LINK_CSS, unsafe_allow_html=True)
+    ok = True
+    for col, (file_name, label) in zip(st.columns(len(links)), links):
+        with col:
+            ok = link_to(file_name, label) and ok
+    if not ok:
+        st.info("The links between pages work when the whole site is started with `streamlit run app.py` "
+                "(app.py sits in the same folder as the three page files).")
 
 
 # --------------------------------------------------------------------------
@@ -615,13 +670,16 @@ options = [ALL] + present
 
 
 def _fall_back_to_all() -> None:
-    """If the user clicks the selected tab again (unselecting it), select "All regions"."""
+    """If the user clicks the selected tab again (unselecting it), select "All regions".
+    Either way, remember the choice for pages 2 and 3."""
     if st.session_state.get("region") is None:
         st.session_state["region"] = ALL
+    st.session_state[SHARED_REGION] = st.session_state["region"]
 
 
-if "region" not in st.session_state:        # start on "All regions"
-    st.session_state["region"] = ALL
+# Open on the region picked on any page (or "All regions" on a first visit)
+shared = st.session_state.get(SHARED_REGION, ALL)
+st.session_state["region"] = shared if shared in options else ALL
 
 st.markdown(
     """
@@ -637,7 +695,8 @@ if hasattr(st, "segmented_control"):
         "**Region**", options, key="region", on_change=_fall_back_to_all
     ) or ALL
 else:
-    region = st.radio("**Region**", options, horizontal=True, key="region")
+    region = st.radio("**Region**", options, horizontal=True, key="region", on_change=_fall_back_to_all)
+st.session_state[SHARED_REGION] = region
 
 series = region_series(spring, region)
 trend = trend_per_decade(series)
@@ -671,7 +730,4 @@ with right:
 
 # ---- Handoff to page 2 -------------------------------------------------------
 st.markdown(next_page_html(dt, region), unsafe_allow_html=True)
-try:
-    st.page_link(NEXT_PAGE, label="Next: the Plant clock →")
-except Exception:          # page run on its own, or NEXT_PAGE doesn't match the app's file name
-    st.caption("Next: the Plant clock (page 2).")
+page_links([(NEXT_PAGE, "Next: the Plant clock →")])

@@ -81,9 +81,11 @@ MAX_ZOOM = 8                         # map: how far the user can zoom in, relati
 # (Zooming out stops when all four regions fill the map; see region_map/index.html.)
 
 # Hover boxes: plain white with dark text, instead of taking the color of the bar or dot
-HOVER_LABEL = dict(bgcolor="white", bordercolor="#9AA39E", font=dict(color="#16201B", size=13))
+# HOVER_LABEL = dict(bgcolor="white", bordercolor="#9AA39E", font=dict(color="#16201B", size=13))
+HOVER_LABEL = dict(bgcolor="white", bordercolor="#9AA39E", font=dict(color="#16201B", size=13), align="left")
 HIGHLIGHT_FILL = "#E2E8E4"            # map: fill for the selected region's states
-HIGHLIGHT_LINE = "#3D4842"            # map: outline for the selected region's states
+# HIGHLIGHT_LINE = "#3D4842"            # map: outline for the selected region's states
+HIGHLIGHT_LINE = "#2E7D4F"  
 FAINT_OUTLINE = "#98A29C"             # map: thin outline around the regions that aren't selected
 FAINT_OUTLINE_WIDTH = 1.2
 LAND_COLOR = "#F5F6F3"                # map: fill for the states in the four regions
@@ -236,54 +238,78 @@ def delta_t(spring: pd.DataFrame, region: str) -> tuple[float, int]:
 # --------------------------------------------------------------------------
 # Equation strip and next-page link
 # --------------------------------------------------------------------------
-EQUATION_CSS = """
+# EQUATION_CSS = """
+# <style>
+# .eq { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: stretch;
+#       border: 1px solid #E1E5E1; border-radius: 14px; padding: 10px 12px; background: #FFFFFF; }
+# .eq-box { border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+# .eq-on { border: 2px solid #16201B; }
+# .eq-todo { border: 1px dashed #CBD2CD; background: #F5F6F3; opacity: 0.8; }
+# .eq-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #5B6660; }
+# .eq-on .eq-lab { color: #2E7D4F; }
+# .eq-v { font-size: 1.6rem; font-weight: 700; line-height: 1.2; color: #16201B; }
+# .eq-cap { font-size: 0.82rem; color: #4A554F; }
+# .eq-op { display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: #7A847E; }
+# /* Keep the equation strip pinned below Streamlit's top bar while the page scrolls.
+#    (Two selectors because Streamlit versions wrap containers differently.) */
+# div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > .st-key-equation),
+# div[data-testid="stLayoutWrapper"]:has(> .st-key-equation),
+# .st-key-equation { position: sticky; top: 3.75rem; z-index: 999; background: #FFFFFF; }
+# .st-key-equation { padding: 6px 0 8px; }
+# .next { display: flex; flex-direction: column; gap: 4px; background: #16201B; color: #FFFFFF;
+#         border-radius: 14px; padding: 16px 22px; margin-top: 8px; }
+# .next-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #A3CDB0; }
+# .next-q { font-size: 1.05rem; line-height: 1.5; }
+# </style>
+# """
+
+
+# def equation_html(dt: float, region: str, n_sites: int) -> str:
+#     """The site's equation, with page 1's piece (ΔT) filled in and the other two still to come."""
+#     where = "the four regions" if region == ALL else f"the {region}"
+#     return f"""
+# <div class="eq" role="group" aria-label="The equation this site builds">
+#   <div class="eq-box eq-on">
+#     <span class="eq-lab">1 · Climate clock: ΔT</span>
+#     <span class="eq-v">{signed(dt, 1)} °F</span>
+#     <span class="eq-cap">Spring {FLOWER_LABEL} vs {BASELINE_LABEL}, {where} ({n_sites} sites)</span>
+#   </div>
+#   <span class="eq-op" aria-hidden="true">×</span>
+#   <div class="eq-box eq-todo">
+#     <span class="eq-lab">2 · Plant clock: sensitivity</span>
+#     <span class="eq-v">? days per °F</span>
+#     <span class="eq-cap">How much earlier a species blooms per 1 °F · page 2</span>
+#   </div>
+#   <span class="eq-op" aria-hidden="true">=</span>
+#   <div class="eq-box eq-todo">
+#     <span class="eq-lab">3 · Bloom shift</span>
+#     <span class="eq-v">? days earlier</span>
+#     <span class="eq-cap">Blooms now vs a {BASELINE_LABEL} climate · page 3</span>
+#   </div>
+# </div>
+# """
+
+# --------------------------------------------------------------------------
+# Change in temperature block under the regions
+# --------------------------------------------------------------------------
+TILE_CSS = """
 <style>
-.eq { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: stretch;
-      border: 1px solid #E1E5E1; border-radius: 14px; padding: 10px 12px; background: #FFFFFF; }
-.eq-box { border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
-.eq-on { border: 2px solid #16201B; }
-.eq-todo { border: 1px dashed #CBD2CD; background: #F5F6F3; opacity: 0.8; }
-.eq-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #5B6660; }
-.eq-on .eq-lab { color: #2E7D4F; }
-.eq-v { font-size: 1.6rem; font-weight: 700; line-height: 1.2; color: #16201B; }
-.eq-cap { font-size: 0.82rem; color: #4A554F; }
-.eq-op { display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: #7A847E; }
-/* Keep the equation strip pinned below Streamlit's top bar while the page scrolls.
-   (Two selectors because Streamlit versions wrap containers differently.) */
-div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > .st-key-equation),
-div[data-testid="stLayoutWrapper"]:has(> .st-key-equation),
-.st-key-equation { position: sticky; top: 3.75rem; z-index: 999; background: #FFFFFF; }
-.st-key-equation { padding: 6px 0 8px; }
-.next { display: flex; flex-direction: column; gap: 4px; background: #16201B; color: #FFFFFF;
-        border-radius: 14px; padding: 16px 22px; margin-top: 8px; }
-.next-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #A3CDB0; }
-.next-q { font-size: 1.05rem; line-height: 1.5; }
+.tile { display: flex; align-items: baseline; gap: 14px; background: #F5F6F3;
+        border-left: 3px solid #2E7D4F; padding: 12px 18px; margin: 4px 0 18px; }
+.tile-num { font-size: 1.8rem; font-weight: 700; color: #16201B; white-space: nowrap; }
+.tile-txt { font-size: 0.95rem; color: #4A554F; line-height: 1.5; }
 </style>
 """
 
 
-def equation_html(dt: float, region: str, n_sites: int) -> str:
-    """The site's equation, with page 1's piece (ΔT) filled in and the other two still to come."""
+def summary_tile_html(dt: float, region: str, n_sites: int) -> str:
     where = "the four regions" if region == ALL else f"the {region}"
+    warmer = "warmer" if dt >= 0 else "cooler"
     return f"""
-<div class="eq" role="group" aria-label="The equation this site builds">
-  <div class="eq-box eq-on">
-    <span class="eq-lab">1 · Climate clock: ΔT</span>
-    <span class="eq-v">{signed(dt, 1)} °F</span>
-    <span class="eq-cap">Spring {FLOWER_LABEL} vs {BASELINE_LABEL}, {where} ({n_sites} sites)</span>
-  </div>
-  <span class="eq-op" aria-hidden="true">×</span>
-  <div class="eq-box eq-todo">
-    <span class="eq-lab">2 · Plant clock: sensitivity</span>
-    <span class="eq-v">? days per °F</span>
-    <span class="eq-cap">How much earlier a species blooms per 1 °F · page 2</span>
-  </div>
-  <span class="eq-op" aria-hidden="true">=</span>
-  <div class="eq-box eq-todo">
-    <span class="eq-lab">3 · Bloom shift</span>
-    <span class="eq-v">? days earlier</span>
-    <span class="eq-cap">Blooms now vs a {BASELINE_LABEL} climate · page 3</span>
-  </div>
+<div class="tile">
+  <span class="tile-num">{signed(dt, 1)} °F</span>
+  <span class="tile-txt">Spring in {where} was {abs(dt):.1f} °F {warmer} in {FLOWER_LABEL}
+  than in {BASELINE_LABEL}, averaged over {n_sites} sites.</span>
 </div>
 """
 
@@ -322,7 +348,8 @@ def stripes_figure(series: pd.DataFrame, region: str, label: str = "") -> go.Fig
             xgap=0,
             showscale=True,
             colorbar=dict(
-                title=dict(text=f"Change in °F vs {BASELINE_LABEL} average", side="top"),
+                # title=dict(text=f"Change in °F vs {BASELINE_LABEL} average", side="top"),
+                title=dict(text=f"Spring temperature compared with {BASELINE_LABEL} (°F)", side="top"),
                 orientation="h", y=1.04, yanchor="bottom", x=1, xanchor="right",
                 len=0.26, thickness=10,
                 tickvals=[-3, -2, -1, 0, 1, 2, 3],
@@ -368,7 +395,7 @@ def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str =
         color = "#9AA39E" if dim else "#16201B"
         titles.append(
             f"<span style='color:{color}'><b>{r}</b>  "
-            f"{trend_per_decade(region_series(spring, r)) / 10:+.3f} °F/year · {n_sites} sites</span>"
+            f"average change of {trend_per_decade(region_series(spring, r)):+.1f} °F per decade · {n_sites} sites</span>"
         )
     fig = make_subplots(
         rows=len(regions), cols=1, subplot_titles=titles, shared_xaxes=True,
@@ -387,12 +414,19 @@ def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str =
             ),
             row=i + 1, col=1,
         )
+        # if r == selected:
+        #     axis = "" if i == 0 else str(i + 1)
+        #     fig.add_shape(
+        #         type="rect", xref=f"x{axis} domain", yref=f"y{axis} domain",
+        #         x0=-0.006, x1=1.006, y0=-0.04, y1=1.04,
+        #         line=dict(color=HIGHLIGHT_LINE, width=2.5), fillcolor="rgba(0,0,0,0)",
+        #     )
         if r == selected:
             axis = "" if i == 0 else str(i + 1)
             fig.add_shape(
                 type="rect", xref=f"x{axis} domain", yref=f"y{axis} domain",
-                x0=-0.006, x1=1.006, y0=-0.04, y1=1.04,
-                line=dict(color=HIGHLIGHT_LINE, width=2.5), fillcolor="rgba(0,0,0,0)",
+                x0=-0.014, x1=-0.007, y0=0, y1=1,
+                line=dict(width=0), fillcolor=HIGHLIGHT_LINE,
             )
     # Titles sit at the left edge, just above each strip
     for ann in fig.layout.annotations:
@@ -439,7 +473,7 @@ def map_view(region: str) -> dict:
         projection=dict(
             type="albers", parallels=[lat_range[0] + 0.25 * (lat_range[1] - lat_range[0]),
                                       lat_range[0] + 0.75 * (lat_range[1] - lat_range[0])],
-            rotation=dict(lon=center_lon), scale=1, maxscale=MAX_ZOOM,
+            rotation=dict(lon=center_lon), scale=1,
         ),
     )
 
@@ -521,16 +555,24 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
                     line=dict(width=DOT_OUTLINE_WIDTH, color=DOT_OUTLINE_COLOR),
                     showscale=selected,
                     colorbar=dict(
-                        title=dict(text=f"ΔT: spring {FLOWER_LABEL} vs {BASELINE_LABEL} (°F)", side="top"),
+                        # title=dict(text=f"ΔT: spring {FLOWER_LABEL} vs {BASELINE_LABEL} (°F)", side="top"),
+                        title=dict(text=f"Spring {FLOWER_LABEL} compared with {BASELINE_LABEL} (°F)", side="top"),
                         orientation="h", y=-0.015, yanchor="top", x=0.5, xanchor="center",
                         len=0.6, thickness=10, tickvals=[-2, -1, 0, 1, 2],
                     ),
                 ),
-                customdata=np.stack([d["Name"], d["State"], d["Region"].fillna("—"), d["Species"].fillna("—"),
-                                     d["delta_t_F"].map(lambda v: signed(v, 2))], axis=-1).tolist(),
+                # customdata=np.stack([d["Name"], d["State"], d["Region"].fillna("—"), d["Species"].fillna("—"),
+                #                      d["delta_t_F"].map(lambda v: signed(v, 2))], axis=-1).tolist(),
+                # hovertemplate=(
+                #     "<b>Site %{customdata[0]}</b> (%{customdata[1]}, %{customdata[2]})<br>"
+                #     f"ΔT: %{{customdata[4]}} °F (spring {FLOWER_LABEL} vs {BASELINE_LABEL})<br>"
+                #     "Species: %{customdata[3]}<extra></extra>"
+                # ),
+                customdata=np.stack([d["Name"].str[1:], d["State"], d["Region"].fillna("—"), d["Species"].fillna("—"),
+                                     d["delta_t_F"].map(lambda v: f"{abs(v):.1f} °F {'warmer' if v >= 0 else 'cooler'}")], axis=-1).tolist(),
                 hovertemplate=(
-                    "<b>Site %{customdata[0]}</b> (%{customdata[1]}, %{customdata[2]})<br>"
-                    f"ΔT: %{{customdata[4]}} °F (spring {FLOWER_LABEL} vs {BASELINE_LABEL})<br>"
+                    "<b>Site %{customdata[0]}</b> · %{customdata[1]} (%{customdata[2]})<br>"
+                    f"Spring was %{{customdata[4]}} in {FLOWER_LABEL} than in {BASELINE_LABEL}<br>"
                     "Species: %{customdata[3]}<extra></extra>"
                 ),
                 showlegend=False,
@@ -640,24 +682,25 @@ def page_links(links: list[tuple[str, str]]) -> None:
 st.set_page_config(page_title="Two Clocks · Climate clock", layout="wide")
 
 st.caption("STEP 1 · THE CLIMATE CLOCK")
-st.title("Is spring actually warming here?")
+st.title("Has spring warmed in the eastern United States?")
 st.write(
-    "Each bar is one spring's average temperature (March–June), compared with the "
-    f"{BASELINE_LABEL} average at the same sites: blue is cooler, red is warmer. "
-    f"The bars start in {SHOW_YEARS[0]}, after the baseline years. "
-    f"It covers the {len(REGIONS)} eastern regions where most of our flower sites are: "
-    + ", ".join(REGIONS) + "."
+    "This page looks at spring temperature, the first step toward understanding how it affects when flowers bloom. "
+    "Each bar is one spring, the average temperature from March to June. Red means that spring was warmer than "
+    f"usual and blue means cooler, where usual is the average spring from {BASELINE_YEARS[0]} to {BASELINE_YEARS[1]} "
+    f"at the same places. The bars start in {SHOW_YEARS[0]}, right after that period. Look for how the colors shift "
+    "from the earlier years on the left to the recent years on the right. "
+    f"The page covers {len(REGIONS)} regions in the eastern U.S. where most of the flower observation sites are."
 )
 
 spring = load_spring_anomalies()
 
 # The equation strip sits at the top of the page, but depends on the region picked below,
 # so its slot is reserved now and filled once the region is known.
-st.markdown(EQUATION_CSS, unsafe_allow_html=True)
-try:
-    equation_slot = st.container(key="equation")    # the key lets the CSS above pin it to the top
-except TypeError:                                    # older Streamlit: no key, so the strip just scrolls
-    equation_slot = st.container()
+# st.markdown(EQUATION_CSS, unsafe_allow_html=True)
+# try:
+#     equation_slot = st.container(key="equation")    # the key lets the CSS above pin it to the top
+# except TypeError:                                    # older Streamlit: no key, so the strip just scrolls
+#     equation_slot = st.container()
 
 # The stripes (with their color legend on top) come first on the page, the region
 # buttons below them. Streamlit runs top to bottom, so we reserve a slot for the
@@ -692,40 +735,54 @@ st.markdown(
 
 if hasattr(st, "segmented_control"):
     region = st.segmented_control(
-        "**Region**", options, key="region", on_change=_fall_back_to_all
+        "**Choose a region**", options, key="region", on_change=_fall_back_to_all
     ) or ALL
 else:
-    region = st.radio("**Region**", options, horizontal=True, key="region", on_change=_fall_back_to_all)
+    region = st.radio("**Choose a region**", options, horizontal=True, key="region", on_change=_fall_back_to_all)
 st.session_state[SHARED_REGION] = region
 
 series = region_series(spring, region)
 trend = trend_per_decade(series)
 n_sites = spring.loc[spring["Region"] == region, "Site_ID"].nunique() if region != ALL else spring["Site_ID"].nunique()
 dt, dt_sites = delta_t(spring, region)
+st.markdown(TILE_CSS, unsafe_allow_html=True)                                       # new 
+st.markdown(summary_tile_html(dt, region, dt_sites), unsafe_allow_html=True)        # new 
 
-with equation_slot:
-    st.markdown(equation_html(dt, region, dt_sites), unsafe_allow_html=True)
+# with equation_slot:
+#     st.markdown(equation_html(dt, region, dt_sites), unsafe_allow_html=True)
+
+# with stripes_slot:
+#     label = f"<b>{region} · trend {trend / 10:+.3f} °F per year since {SHOW_YEARS[0]}</b> · {n_sites} sites"
+#     st.plotly_chart(stripes_figure(series, region, label), use_container_width=True, config={"displayModeBar": False})
 
 with stripes_slot:
-    label = f"<b>{region} · trend {trend / 10:+.3f} °F per year since {SHOW_YEARS[0]}</b> · {n_sites} sites"
-    st.plotly_chart(stripes_figure(series, region, label), use_container_width=True, config={"displayModeBar": False})
+    all_series = region_series(spring, ALL)
+    all_trend = trend_per_decade(all_series)
+    all_sites = spring["Site_ID"].nunique()
+    # label = f"<b>All regions · trend {all_trend:+.2f} °F per decade since {SHOW_YEARS[0]}</b> · {all_sites} sites"
+    label = f"<b>All four regions · average change of {all_trend:+.1f} °F per decade since {SHOW_YEARS[0]}</b>"
+    st.plotly_chart(stripes_figure(all_series, ALL, label), use_container_width=True, config={"displayModeBar": False})
 
 # ---- Every region side by side, and the map --------------------------------
 left, right = st.columns([3, 2], gap="large")     # narrower map column keeps the map about as tall as it is wide
 
 with left:
-    st.subheader("Every region side by side")
+    st.subheader("Spring temperature change in each region")
     st.plotly_chart(all_regions_figure(spring, present, region), use_container_width=True, config={"displayModeBar": False})
-    st.caption(f"{SHOW_LABEL}. Blue springs were cooler than the {BASELINE_LABEL} average, red springs warmer.")
+    # st.caption(f"{SHOW_LABEL}. Blue springs were cooler than the {BASELINE_LABEL} average, red springs warmer.")
+    st.caption(
+        f"Blue means cooler and red means warmer than the average spring temperature "
+        f"from {BASELINE_LABEL} at the same places."
+    )
 
 with right:
-    st.subheader("ΔT at each site" + ("" if region == ALL else f" · {region}"))
+    st.subheader("Spring temperature change at each observation site" + ("" if region == ALL else f" · {region}"))
     site_trends = load_site_trends(spring)
     show_region_map(site_map_figure(site_trends, region))
     st.caption(
-        f"How much warmer (red) or cooler (blue) spring (March–June) was in {FLOWER_LABEL}, the years "
-        f"with flower records, than in {BASELINE_LABEL}, at each of {len(site_trends)} sites. "
-        "Hover over a dot for details."
+        "Each dot is a place where first bloom is recorded. Red means spring was warmer in "
+        f"{FLOWER_LABEL} than in {BASELINE_LABEL} at that place, and blue means cooler. Faded dots are in "
+        "other regions. Drag to move the map and scroll to zoom."
     )
 
 # ---- Handoff to page 2 -------------------------------------------------------

@@ -386,7 +386,7 @@ def stripes_figure(series: pd.DataFrame, region: str, title: str = "", subtitle:
     # Title and subtitle on the left, level with the color legend on the right
     fig.add_annotation(
         text=f"<b>{title}</b>", xref="paper", yref="paper", x=0, y=1, yshift=34,
-        xanchor="left", yanchor="bottom", showarrow=False, font=dict(size=16, color="#16201B"),
+        xanchor="left", yanchor="bottom", showarrow=False, font=dict(size=20, color="#16201B"),
     )
     fig.add_annotation(
         text=subtitle, xref="paper", yref="paper", x=0, y=1, yshift=12,
@@ -705,11 +705,11 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("Has spring warmed in the eastern United States?", anchor=False)
+st.title("Has Spring Warmed in the Eastern United States?", anchor=False)
 st.markdown(
-    "The first step toward knowing when flowers bloom: how much warmer has spring become?\n\n"
+    "The first step towards knowing when flowers bloom: how much warmer has spring become?\n\n"
     "- **Average spring temperature:** the mean temperature from March through June\n"
-    f"- **Benchmark:** the average spring from {BASELINE_LABEL} at the same places\n"
+    f"- **Benchmark:** the average spring temeperature from {BASELINE_LABEL} at the same places\n"
     f"- **Coverage:** {', '.join(list(REGIONS)[:-1])} and {list(REGIONS)[-1]}"
 )
 

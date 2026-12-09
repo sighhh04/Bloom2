@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent     # the pages sit next to this file; wo
 pages = {
     "0.introduction.py": st.Page(HERE / "0.introduction.py", title="Introduction",
                                  icon=":material/home:", default=True),
-    "1.region_temps.py": st.Page(HERE / "1.region_temps.py", title="1 · Climate clock",
+    "1.region_temps.py": st.Page(HERE / "1.region_temps.py", title="1 · Spring warming",
                                  icon=":material/thermostat:", url_path="region-temps"),
     "2.plant_sensitivity.py": st.Page(HERE / "2.plant_sensitivity.py", title="2 · Plant clock",
                                       icon=":material/local_florist:", url_path="plant-sensitivity"),

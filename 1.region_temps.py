@@ -1,5 +1,5 @@
 """
-Two Clocks — 1 · Climate clock: spring warming stripes.
+Two Clocks — 1 · Spring warming.
 
 Each bar is one spring (March–June average temperature). Bars are colored by how
 much warmer (red) or cooler (blue) that spring was than the 1950–1979 average,
@@ -73,7 +73,8 @@ DOT_SIZE_ALL = 7                     # map: smaller dots for the "All regions" v
 HOVER_OUTLINE = "#000000"            # map: outline of the dot under the mouse
 HOVER_OUTLINE_WIDTH = 3
 HOVER_SIZE = 14
-MAP_HEIGHT = 610                     # map: height in pixels (about the height of the strips beside it)
+MAP_HEIGHT = 645                     # map: height in pixels; its map area lines up with the four strips
+                                     # beside it, and the color legend sits just below them
 STRIP_ROW_HEIGHT = 142               # "every region" chart: height of each region's row, title included
 FADED_STRIP_OPACITY = 0.3            # "every region" chart: the strips of regions that aren't selected
 MAP_PADDING_DEG = 0.6                # map: margin (in degrees) around the region it opens on
@@ -199,6 +200,13 @@ def load_site_trends(spring: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def vs_benchmark(value: float) -> str:
+    """Hover text for one spring: "1.8 °F warmer than benchmark", or cooler, or the same."""
+    if round(value, 1) == 0:
+        return "same as benchmark"
+    return f"{abs(value):.1f} °F {'warmer' if value > 0 else 'cooler'} than benchmark"
+
+
 def signed(value: float, decimals: int = 1) -> str:
     """Format a temperature change with its sign: +1.2, -0.4, and plain 0.0 for no change."""
     rounded = round(value, decimals)
@@ -294,10 +302,13 @@ def delta_t(spring: pd.DataFrame, region: str) -> tuple[float, int]:
 # --------------------------------------------------------------------------
 TILE_CSS = """
 <style>
-.tile { display: flex; align-items: baseline; gap: 14px; background: #F5F6F3;
-        border-left: 3px solid #2E7D4F; padding: 12px 18px; margin: 4px 0 18px; }
-.tile-num { font-size: 1.8rem; font-weight: 700; color: #16201B; white-space: nowrap; }
-.tile-txt { font-size: 0.95rem; color: #4A554F; line-height: 1.5; }
+.tile { background: #EEF7F1; border: 2px solid #2E7D4F; border-radius: 16px; padding: 14px 20px 16px;
+        box-shadow: 0 2px 10px rgba(22, 32, 27, 0.08); }
+.tile-row { display: flex; align-items: center; gap: 16px; margin-top: 4px; }
+.tile-lab { display: block; line-height: 1.3; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #2E7D4F; }
+.tile-num { font-size: 2.4rem; font-weight: 800; line-height: 1.1; color: #16201B; white-space: nowrap; }
+.tile-txt { font-size: 0.88rem; color: #4A554F; line-height: 1.4; }
+.tile-txt span { display: inline; }
 </style>
 """
 
@@ -306,22 +317,23 @@ def summary_tile_html(dt: float, region: str, n_sites: int) -> str:
     where = "the four regions" if region == ALL else f"the {region}"
     warmer = "warmer" if dt >= 0 else "cooler"
     return f"""
-<div class="tile">
-  <span class="tile-num">{signed(dt, 1)} °F</span>
-  <span class="tile-txt">Spring in {where} was {abs(dt):.1f} °F {warmer} in {FLOWER_LABEL}
-  than in {BASELINE_LABEL}, averaged over {n_sites} sites.</span>
+<div class="tile" role="group" aria-label="Spring warming, the first number in the equation">
+  <span class="tile-lab">🌡️ Spring warming</span>
+  <div class="tile-row">
+    <span class="tile-num">{signed(dt, 1)} °F</span>
+    <span class="tile-txt"><span>Spring in {where} was {abs(dt):.1f} °F {warmer}</span>
+      <span>in {FLOWER_LABEL} than in {BASELINE_LABEL}</span></span>
+  </div>
 </div>
 """
 
 
 def next_page_html(dt: float, region: str) -> str:
-    where = "the four eastern regions" if region == ALL else f"the {region}"
     warmer = "warmer" if dt >= 0 else "cooler"
     return f"""
 <div class="next">
   <span class="next-lab">Next question</span>
-  <span class="next-q">Spring in {where} was {abs(dt):.1f} °F {warmer} in {FLOWER_LABEL} than in {BASELINE_LABEL}.
-  But what does {abs(dt):.1f} °F mean for a flower?</span>
+  <span class="next-q">What does {abs(dt):.1f} °F {warmer} mean for a flower?</span>
 </div>
 """
 
@@ -329,7 +341,8 @@ def next_page_html(dt: float, region: str) -> str:
 # --------------------------------------------------------------------------
 # Chart
 # --------------------------------------------------------------------------
-def stripes_figure(series: pd.DataFrame, region: str, label: str = "") -> go.Figure:
+def stripes_figure(series: pd.DataFrame, region: str, title: str = "", subtitle: str = "") -> go.Figure:
+    """One bar per spring. The title and subtitle sit at the top left, level with the color legend."""
     years = series["Year"].tolist()
     anomalies = series["anomaly_F"].round(2).tolist()
     sites = series["n_sites"].tolist()
@@ -340,7 +353,7 @@ def stripes_figure(series: pd.DataFrame, region: str, label: str = "") -> go.Fig
             y=[region],
             z=[anomalies],
             customdata=[sites],
-            text=[series["anomaly_F"].map(signed).tolist()],   # sign written out, e.g. "+1.2"
+            text=[series["anomaly_F"].map(vs_benchmark).tolist()],   # e.g. "1.2 °F warmer than benchmark"
             colorscale=COLORSCALE,
             zmin=-COLOR_LIMIT_F,
             zmax=COLOR_LIMIT_F,
@@ -348,22 +361,20 @@ def stripes_figure(series: pd.DataFrame, region: str, label: str = "") -> go.Fig
             xgap=0,
             showscale=True,
             colorbar=dict(
-                # title=dict(text=f"Change in °F vs {BASELINE_LABEL} average", side="top"),
-                title=dict(text=f"Spring temperature compared with {BASELINE_LABEL} (°F)", side="top"),
-                orientation="h", y=1.04, yanchor="bottom", x=1, xanchor="right",
-                len=0.26, thickness=10,
-                tickvals=[-3, -2, -1, 0, 1, 2, 3],
+                title=dict(text="Cooler or warmer than the benchmark (°F)", side="top", font=dict(size=12)),
+                orientation="h", y=1.06, yanchor="bottom", x=1, xanchor="right",
+                len=0.3, thickness=10,
+                tickvals=[-3, -2, -1, 0, 1, 2, 3], ticktext=["−3", "−2", "−1", "0", "+1", "+2", "+3"],
             ),
             hovertemplate=(
                 "<b>Spring %{x}</b><br>"
-                "%{text} °F vs " + BASELINE_LABEL + "<br>"
-                "%{customdata} sites<extra></extra>"
+                "%{text}<extra></extra>"
             ),
         )
     )
     fig.update_layout(
-        height=238,
-        margin=dict(l=24, r=24, t=78, b=30, autoexpand=False),
+        height=235,
+        margin=dict(l=24, r=24, t=80, b=30, autoexpand=False),
         hoverlabel=HOVER_LABEL,
         plot_bgcolor="white",
         xaxis=dict(
@@ -372,11 +383,14 @@ def stripes_figure(series: pd.DataFrame, region: str, label: str = "") -> go.Fig
         ),
         yaxis=dict(visible=False, fixedrange=True),
     )
-    # Label on the left, level with the color legend on the right
+    # Title and subtitle on the left, level with the color legend on the right
     fig.add_annotation(
-        text=label, xref="paper", yref="paper", x=0, y=1.2,
-        xanchor="left", yanchor="bottom", showarrow=False,
-        font=dict(size=14, color="#16201B"),
+        text=f"<b>{title}</b>", xref="paper", yref="paper", x=0, y=1, yshift=34,
+        xanchor="left", yanchor="bottom", showarrow=False, font=dict(size=16, color="#16201B"),
+    )
+    fig.add_annotation(
+        text=subtitle, xref="paper", yref="paper", x=0, y=1, yshift=12,
+        xanchor="left", yanchor="bottom", showarrow=False, font=dict(size=13, color="#5B6660"),
     )
     return fig
 
@@ -395,7 +409,7 @@ def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str =
         color = "#9AA39E" if dim else "#16201B"
         titles.append(
             f"<span style='color:{color}'><b>{r}</b>  "
-            f"average change of {trend_per_decade(region_series(spring, r)):+.1f} °F per decade · {n_sites} sites</span>"
+            f"{trend_per_decade(region_series(spring, r)):+.1f} °F per decade · {n_sites} sites</span>"
         )
     fig = make_subplots(
         rows=len(regions), cols=1, subplot_titles=titles, shared_xaxes=True,
@@ -407,10 +421,10 @@ def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str =
         fig.add_trace(
             go.Heatmap(
                 x=series["Year"], y=[r], z=[series["anomaly_F"].round(2)],
-                text=[series["anomaly_F"].map(signed)],   # e.g. "+1.2" / "-0.4", with the sign written out
+                text=[series["anomaly_F"].map(vs_benchmark)],   # e.g. "1.2 °F warmer than benchmark"
                 colorscale=COLORSCALE, zmin=-COLOR_LIMIT_F, zmax=COLOR_LIMIT_F, zmid=0,
                 showscale=False, opacity=FADED_STRIP_OPACITY if dim else 1,
-                hovertemplate="<b>" + r + ", spring %{x}</b><br>%{text} °F vs " + BASELINE_LABEL + "<extra></extra>",
+                hovertemplate="<b>" + r + ", spring %{x}</b><br>%{text}<extra></extra>",
             ),
             row=i + 1, col=1,
         )
@@ -556,7 +570,7 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
                     showscale=selected,
                     colorbar=dict(
                         # title=dict(text=f"ΔT: spring {FLOWER_LABEL} vs {BASELINE_LABEL} (°F)", side="top"),
-                        title=dict(text=f"Spring {FLOWER_LABEL} compared with {BASELINE_LABEL} (°F)", side="top"),
+                        title=dict(text=f"°F, {FLOWER_LABEL} vs benchmark", side="top"),
                         orientation="h", y=-0.015, yanchor="top", x=0.5, xanchor="center",
                         len=0.6, thickness=10, tickvals=[-2, -1, 0, 1, 2],
                     ),
@@ -572,7 +586,7 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
                                      d["delta_t_F"].map(lambda v: f"{abs(v):.1f} °F {'warmer' if v >= 0 else 'cooler'}")], axis=-1).tolist(),
                 hovertemplate=(
                     "<b>Site %{customdata[0]}</b> · %{customdata[1]} (%{customdata[2]})<br>"
-                    f"Spring was %{{customdata[4]}} in {FLOWER_LABEL} than in {BASELINE_LABEL}<br>"
+                    f"Spring {FLOWER_LABEL}: %{{customdata[4]}} than benchmark<br>"
                     "Species: %{customdata[3]}<extra></extra>"
                 ),
                 showlegend=False,
@@ -679,17 +693,24 @@ def page_links(links: list[tuple[str, str]]) -> None:
 # --------------------------------------------------------------------------
 # Page
 # --------------------------------------------------------------------------
-st.set_page_config(page_title="Two Clocks · Climate clock", layout="wide")
+st.set_page_config(page_title="Two Clocks · Spring warming", layout="wide")
 
-st.caption("STEP 1 · THE CLIMATE CLOCK")
-st.title("Has spring warmed in the eastern United States?")
-st.write(
-    "This page looks at spring temperature, the first step toward understanding how it affects when flowers bloom. "
-    "Each bar is one spring, the average temperature from March to June. Red means that spring was warmer than "
-    f"usual and blue means cooler, where usual is the average spring from {BASELINE_YEARS[0]} to {BASELINE_YEARS[1]} "
-    f"at the same places. The bars start in {SHOW_YEARS[0]}, right after that period. Look for how the colors shift "
-    "from the earlier years on the left to the recent years on the right. "
-    f"The page covers {len(REGIONS)} regions in the eastern U.S. where most of the flower observation sites are."
+st.caption("STEP 1 · SPRING WARMING")
+# No link icon beside headings (anchor=False, plus CSS for Streamlit versions that still show one)
+st.markdown(
+    """
+    <style>
+    [data-testid="stHeaderActionElements"], [data-testid="stHeadingWithActionElements"] a[href^="#"] { display: none; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+st.title("Has spring warmed in the eastern United States?", anchor=False)
+st.markdown(
+    "The first step toward knowing when flowers bloom: how much warmer has spring become?\n\n"
+    "- **Average spring temperature:** the mean temperature from March through June\n"
+    f"- **Benchmark:** the average spring from {BASELINE_LABEL} at the same places\n"
+    f"- **Coverage:** {', '.join(list(REGIONS)[:-1])} and {list(REGIONS)[-1]}"
 )
 
 spring = load_spring_anomalies()
@@ -733,20 +754,28 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-if hasattr(st, "segmented_control"):
-    region = st.segmented_control(
-        "**Choose a region**", options, key="region", on_change=_fall_back_to_all
-    ) or ALL
-else:
-    region = st.radio("**Choose a region**", options, horizontal=True, key="region", on_change=_fall_back_to_all)
+# The region buttons on the left, and spring warming for that region in a big box on the right
+try:
+    # same proportions as the charts below, so the box is exactly as wide as the map
+    pick_col, value_col = st.columns([3, 2], gap="large", vertical_alignment="center")
+except TypeError:            # older Streamlit: no vertical_alignment
+    pick_col, value_col = st.columns([3, 2], gap="large")
+with pick_col:
+    if hasattr(st, "segmented_control"):
+        region = st.segmented_control(
+            "**Choose a region**", options, key="region", on_change=_fall_back_to_all
+        ) or ALL
+    else:
+        region = st.radio("**Choose a region**", options, horizontal=True, key="region", on_change=_fall_back_to_all)
 st.session_state[SHARED_REGION] = region
 
 series = region_series(spring, region)
 trend = trend_per_decade(series)
 n_sites = spring.loc[spring["Region"] == region, "Site_ID"].nunique() if region != ALL else spring["Site_ID"].nunique()
 dt, dt_sites = delta_t(spring, region)
-st.markdown(TILE_CSS, unsafe_allow_html=True)                                       # new 
-st.markdown(summary_tile_html(dt, region, dt_sites), unsafe_allow_html=True)        # new 
+with value_col:
+    st.markdown(TILE_CSS + summary_tile_html(dt, region, dt_sites), unsafe_allow_html=True)
+st.markdown("")
 
 # with equation_slot:
 #     st.markdown(equation_html(dt, region, dt_sites), unsafe_allow_html=True)
@@ -760,29 +789,30 @@ with stripes_slot:
     all_trend = trend_per_decade(all_series)
     all_sites = spring["Site_ID"].nunique()
     # label = f"<b>All regions · trend {all_trend:+.2f} °F per decade since {SHOW_YEARS[0]}</b> · {all_sites} sites"
-    label = f"<b>All four regions · average change of {all_trend:+.1f} °F per decade since {SHOW_YEARS[0]}</b>"
-    st.plotly_chart(stripes_figure(all_series, ALL, label), use_container_width=True, config={"displayModeBar": False})
+    st.plotly_chart(
+        stripes_figure(all_series, ALL,
+                       title=f"Average spring temperature each year vs the benchmark, {SHOW_LABEL}",
+                       subtitle=f"All four regions · warming trend {all_trend:+.1f} °F per decade"),
+        use_container_width=True, config={"displayModeBar": False},
+    )
+    st.caption(
+        f"Each bar is one spring, from {SHOW_YEARS[0]} (right after the benchmark) to {SHOW_YEARS[1]}. "
+        "Red springs were warmer than the benchmark, blue cooler: look for the shift from left to right."
+    )
 
 # ---- Every region side by side, and the map --------------------------------
 left, right = st.columns([3, 2], gap="large")     # narrower map column keeps the map about as tall as it is wide
 
 with left:
-    st.subheader("Spring temperature change in each region")
+    st.subheader("By region", anchor=False)
     st.plotly_chart(all_regions_figure(spring, present, region), use_container_width=True, config={"displayModeBar": False})
-    # st.caption(f"{SHOW_LABEL}. Blue springs were cooler than the {BASELINE_LABEL} average, red springs warmer.")
-    st.caption(
-        f"Blue means cooler and red means warmer than the average spring temperature "
-        f"from {BASELINE_LABEL} at the same places."
-    )
 
 with right:
-    st.subheader("Spring temperature change at each observation site" + ("" if region == ALL else f" · {region}"))
+    st.subheader("By observation site" + ("" if region == ALL else f" · {region}"), anchor=False)
     site_trends = load_site_trends(spring)
     show_region_map(site_map_figure(site_trends, region))
     st.caption(
-        "Each dot is a place where first bloom is recorded. Red means spring was warmer in "
-        f"{FLOWER_LABEL} than in {BASELINE_LABEL} at that place, and blue means cooler. Faded dots are in "
-        "other regions. Drag to move the map and scroll to zoom."
+        f"Each dot is a flower observation site."
     )
 
 # ---- Handoff to page 2 -------------------------------------------------------

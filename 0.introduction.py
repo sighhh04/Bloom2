@@ -70,7 +70,6 @@ def load_sites() -> pd.DataFrame:
 PAGE_CSS = """
 <style>
 .hero { text-align: center; max-width: 900px; margin: 0.4rem auto 1.6rem; }
-.hero-kicker { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.14em; color: #2E7D4F; }
 .hero-title { font-size: 2.3rem; font-weight: 800; line-height: 1.15; color: #16201B; margin: 0.35rem 0 0.6rem; }
 .hero-sub { font-size: 1.08rem; line-height: 1.55; color: #4A554F; margin: 0; }
 
@@ -131,13 +130,13 @@ def equation_html() -> str:
                 f'<span class="eq-means">{means}</span></div>')
     return (
         '<div class="eq-big" role="group" aria-label="Spring warming times sensitivity equals bloom shift">'
-        + card("🌡️", "PAGE 1 · CLIMATE CLOCK", "Spring warming",
+        + card("🌡️", "PAGE 1", "Spring warming",
                f"How many °F warmer spring has gotten since {BASELINE_LABEL}")
         + '<span class="eq-sym" aria-hidden="true">×</span>'
-        + card("🌸", "PAGE 2 · PLANT CLOCK", "Sensitivity",
+        + card("🌸", "PAGE 2", "Sensitivity",
                "How many days earlier flowers open for each 1 °F of warming")
         + '<span class="eq-sym" aria-hidden="true">=</span>'
-        + card("⏱️", "PAGE 3 · BLOOM SHIFT", "Bloom shift",
+        + card("⏱️", "PAGE 3", "Bloom shift",
                f"Multiply the two: how many days earlier flowers bloom now than in {BASELINE_LABEL}", result=True)
         + '</div>'
     )
@@ -196,7 +195,7 @@ st.markdown(PAGE_CSS + PAGE_LINK_CSS, unsafe_allow_html=True)
 sites = load_sites()
 
 st.markdown(
-    '<div class="hero"><div class="hero-kicker">TWO CLOCKS</div>'
+    '<div class="hero">'
     '<div class="hero-title">Are flowers blooming earlier as springs warm?</div>'
     '<p class="hero-sub">Flowers open earlier when spring is warm. Two numbers tell us how much earlier.</p></div>',
     unsafe_allow_html=True,
@@ -213,6 +212,6 @@ with right:
     st.markdown(f'<div class="mini-head">{len(SPECIES)} SPECIES</div>' + species_list_html(), unsafe_allow_html=True)
     st.markdown("")
     with st.container(key="start"):
-        if not link_to(NEXT_PAGE, "Start with the Climate clock →"):
+        if not link_to(NEXT_PAGE, "Has spring been getting warmer? →"):
             st.info("The links between pages work when the whole site is started with `streamlit run app.py` "
                     "(app.py sits in the same folder as the page files).")

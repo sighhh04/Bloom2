@@ -760,7 +760,7 @@ with pick_col:
 
 with map_col:
     site_trends = load_site_trends(spring)
-    with st.container(key="observation_map", gap="xxsmall"):
+    with st.container(key="observation_map", gap="small"):
         st.subheader("Change in Temperature at Observation Sites", anchor=False)
         show_region_map(site_map_figure(site_trends, region))
         st.caption("Each dot is a flower observation site.")

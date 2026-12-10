@@ -76,11 +76,13 @@ PAGE_CSS = """
 .eq-big { display: grid; grid-template-columns: 1fr 56px 1fr 56px 1fr; align-items: stretch; margin: 0.2rem 0 0.4rem; }
 .eq-card { border: 1px solid #DCE1DE; border-radius: 18px; padding: 18px 16px 20px; background: #FFFFFF;
            text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.eq-card.result { background: #EEF7F1; border: 2px solid #2E7D4F; }
+.eq-card.p3 { background: #EEF7F1; border: 2px solid #2E7D4F; }   /* the result, green as on page 3 */
 .eq-icon { font-size: 1.9rem; line-height: 1; margin-bottom: 4px; }
 .eq-page { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; color: #7A847E; }
-.eq-card.result .eq-page { color: #2E7D4F; }
+.eq-card.p3 .eq-page { color: #2E7D4F; }
 .eq-term { font-size: 2.05rem; font-weight: 800; line-height: 1.15; color: #16201B; }
+.eq-value { font-size: 1.65rem; font-weight: 700; line-height: 1.25; color: #16201B; margin: 4px 0; }   /* as on page 3 */
+.eq-card.p3 .eq-value { color: #1F5F3A; }
 .eq-means { font-size: 0.95rem; line-height: 1.4; color: #4A554F; max-width: 240px; }
 .eq-sym { display: flex; align-items: center; justify-content: center; font-size: 2.6rem; font-weight: 300; color: #9AA39E; }
 
@@ -99,10 +101,11 @@ div[data-testid="stPageLink"] a { border: 1px solid #C9D0CB; border-radius: 999p
                                   background: #FFFFFF; width: fit-content; }
 div[data-testid="stPageLink"] a:hover { border-color: #2E7D4F; background: #F1F7F3; }
 div[data-testid="stPageLink"] a p { font-weight: 600; }
-.st-key-start div[data-testid="stPageLink"] a { background: #2E7D4F; border-color: #2E7D4F; padding: 9px 24px; }
+/* The start button: solid green */
+.st-key-start div[data-testid="stPageLink"] a { background: #2E7D4F; border-color: #2E7D4F; padding: 10px 24px; }
+.st-key-start div[data-testid="stPageLink"] a:hover { background: #256B42; border-color: #256B42; }
 .st-key-start div[data-testid="stPageLink"] a p,
 .st-key-start div[data-testid="stPageLink"] a span { color: #FFFFFF; font-size: 1.05rem; }
-.st-key-start div[data-testid="stPageLink"] a:hover { background: #24663F; }
 </style>
 """
 
@@ -123,21 +126,18 @@ def link_to(file_name: str, label: str) -> bool:
 
 
 def equation_html() -> str:
-    """The equation, big: each card says what its number means in plain words."""
-    def card(icon, page, term, means, result=False):
-        return (f'<div class="eq-card{" result" if result else ""}"><span class="eq-icon">{icon}</span>'
+    """The equation, big: the same words as page 3's equation cards, without the numbers."""
+    def card(icon, page, term, value, means):
+        return (f'<div class="eq-card p{page[-1]}"><span class="eq-icon">{icon}</span>'
                 f'<span class="eq-page">{page}</span><span class="eq-term">{term}</span>'
-                f'<span class="eq-means">{means}</span></div>')
+                f'<span class="eq-value">{value}</span><span class="eq-means">{means}</span></div>')
     return (
-        '<div class="eq-big" role="group" aria-label="Spring warming times sensitivity equals bloom shift">'
-        + card("🌡️", "PAGE 1", "Spring warming",
-               f"How many °F warmer spring has gotten since {BASELINE_LABEL}")
+        '<div class="eq-big" role="group" aria-label="Spring warming times sensitivity approximates bloom date shift">'
+        + card("🌡️", "PAGE 1", "Spring Warming", "°F warmer", f"Spring {FLOWER_LABEL} vs {BASELINE_LABEL}")
         + '<span class="eq-sym" aria-hidden="true">×</span>'
-        + card("🌸", "PAGE 2", "Sensitivity",
-               "How many days earlier flowers open for each 1 °F of warming")
-        + '<span class="eq-sym" aria-hidden="true">=</span>'
-        + card("⏱️", "PAGE 3", "Bloom shift",
-               f"Multiply the two: how many days earlier flowers bloom now than in {BASELINE_LABEL}", result=True)
+        + card("🌸", "PAGE 2", "Sensitivity", "Days earlier per +1&nbsp;°F", "For each species and region")
+        + '<span class="eq-sym" aria-label="approximately equals">≈</span>'
+        + card("⏱️", "PAGE 3", "Bloom Date Shift", "Days earlier", f"Now vs a {BASELINE_LABEL} climate")
         + '</div>'
     )
 
@@ -210,8 +210,20 @@ with left:
 with right:
     st.markdown('<div class="mini-head">4 REGIONS</div>' + region_list_html(), unsafe_allow_html=True)
     st.markdown(f'<div class="mini-head">{len(SPECIES)} SPECIES</div>' + species_list_html(), unsafe_allow_html=True)
-    st.markdown("")
+    # A short note on where the data comes from, folded away until clicked
+    with st.expander("How was this data collected?"):
+        st.markdown(
+            """
+**Bloom dates.** Volunteers in *Nature's Notebook* (USA National Phenology Network) tag plants and check
+them a few times a week, noting the first day each one has open flowers.
+
+**Observation sites.** The spot where one volunteer watches their plants, like a backyard, park or schoolyard.
+
+**Temperatures.** Monthly temperatures at each site come from PRISM (Oregon State University), which goes
+back to 1895, so we know how warm 1950–1979 springs were there.
+"""
+        )
     with st.container(key="start"):
-        if not link_to(NEXT_PAGE, "Has spring been getting warmer? →"):
+        if not link_to(NEXT_PAGE, "How much warmer have springs gotten? →"):
             st.info("The links between pages work when the whole site is started with `streamlit run app.py` "
                     "(app.py sits in the same folder as the page files).")

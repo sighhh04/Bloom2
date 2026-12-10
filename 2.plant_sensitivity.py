@@ -87,6 +87,9 @@ GREEN_LIGHT = "#A9CDB7"      # its 95% range
 GRAY = "#A9B2AD"             # the other species
 GRAY_LIGHT = "#DCE1DE"
 INK = "#16201B"
+MUTED = "#5B6660"
+TOP_CHART_HEIGHT = 560     # the scatter and the species chart: same height, so they line up
+TICK_FONT = dict(size=12, color=MUTED)
 HOVER_LABEL = dict(bgcolor="white", bordercolor="#9AA39E", font=dict(color=INK, size=13))
 # One fixed color per region (the same as page 3's "shift over time" lines)
 REGION_COLORS = {"Upper Midwest": "#2a78d6", "Ohio Valley": "#eb6834", "Northeast": "#1baf7a", "Southeast": "#eda100"}
@@ -232,9 +235,9 @@ EQUATION_CSS = """
 .tile-num { font-size: 2.6rem; font-weight: 800; line-height: 1.1; color: #16201B; margin-top: 4px; }
 .tile-unit { font-size: 0.9rem; font-weight: 600; line-height: 1.3; color: #16201B; margin-bottom: 8px; }
 .tile-txt { font-size: 0.85rem; line-height: 1.4; color: #4A554F; }
-.next { display: flex; flex-direction: column; gap: 4px; background: #16201B; color: #FFFFFF;
-        border-radius: 14px; padding: 16px 22px; margin-top: 8px; }
-.next-lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #A3CDB0; }
+.next { display: flex; flex-direction: column; gap: 4px; background: #E4EBDF; color: #16201B;
+        border: 1px solid #C9D6C4; border-radius: 14px; padding: 16px 22px; margin-top: 8px; }
+.next-lab { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #2E7D4F; }
 .next-q { font-size: 1.05rem; line-height: 1.5; }
 .answer { background: #FFF6EC; border: 1px solid #F2D3A6; border-radius: 14px; padding: 16px 20px;
           display: flex; flex-direction: column; gap: 8px; }
@@ -288,16 +291,16 @@ def sensitivity_box_html(res: dict | None, region: str, species_label: str) -> s
 def next_page_html(dt: float, region: str, species_label: str, res: dict | None) -> str:
     where = "the four eastern regions" if region == ALL else f"the {region}"
     if res is not None and species_label == ALL_SPECIES:
-        q = (f"Taken together, these species open about {res['days_per_F']:.1f} days earlier for every "
-             f"1 °F warmer. Spring in {where} has warmed {dt:.1f} °F since {BASELINE_LABEL}, "
-             "so how much earlier should they bloom now?")
+        q = (f"Together, these species bloom about {res['days_per_F']:.1f} days earlier for every 1 °F of warming, "
+             f"and spring in {where} is {dt:.1f} °F warmer than in {BASELINE_LABEL}. "
+             "How many days earlier should they be blooming today?")
     elif res is None:
         q = (f"There aren't enough {species_label.lower()} sites in {where} to measure its response. "
              "Pick another species or region to see how far blooms have moved.")
     else:
-        q = (f"{species_label} opens about {res['days_per_F']:.1f} days earlier for every 1 °F warmer. "
-             f"Spring in {where} has warmed {dt:.1f} °F since {BASELINE_LABEL}, "
-             "so how much earlier should it bloom now?")
+        q = (f"{species_label} blooms about {res['days_per_F']:.1f} days earlier for every 1 °F of warming, "
+             f"and spring in {where} is {dt:.1f} °F warmer than in {BASELINE_LABEL}. "
+             "How many days earlier should it be blooming today?")
     return f"""
 <div class="next">
   <span class="next-lab">Next question</span>
@@ -396,14 +399,14 @@ def sensitivity_figure(results: list[tuple[str, dict | None]], selected: str,
     step = 2 if span <= 16 else 4
     ticks = list(range(-int(-x_min // step) * step, int(x_max // step) * step + 1, step))
     fig.update_layout(
-        height=90 + 52 * max(len(results), 1),
-        margin=dict(l=10, r=10, t=50, b=60),
+        height=max(TOP_CHART_HEIGHT, 100 + 40 * len(results)),
+        margin=dict(l=10, r=10, t=44, b=56),
         plot_bgcolor="white", hoverlabel=HOVER_LABEL, barmode="overlay",
         dragmode=False, clickmode="event+select",
         xaxis=dict(
             range=[x_min, x_max], tickvals=ticks, ticktext=[str(abs(t)) for t in ticks],
             showgrid=True, gridcolor="#EEF0EE", zeroline=True, zerolinecolor="#5B6660", zerolinewidth=1.5,
-            fixedrange=True,
+            fixedrange=True, tickfont=TICK_FONT,
         ),
         yaxis=dict(categoryorder="array", categoryarray=labels, fixedrange=True, showticklabels=False),
     )
@@ -434,7 +437,7 @@ def region_sensitivity_figure(rows: list[dict], x_range: tuple[float, float] = R
     none = [r for r in rows if r["res"] is None]
     order = [r["name"] for r in none] + [r["name"] for r in have]      # bottom to top
     top = have[-1]["name"] if have else None
-    pill = 12                                                          # pill thickness, px
+    pill = 7                                                           # pill thickness, px (petite)
     x_min, x_max = x_range
     fig = go.Figure()
     for r in have:
@@ -450,7 +453,7 @@ def region_sensitivity_figure(rows: list[dict], x_range: tuple[float, float] = R
         ))
         fig.add_trace(go.Scatter(
             x=[est], y=[r["name"]], mode="markers",
-            marker=dict(size=18 if r["name"] == top else 15, color=c, line=dict(color="white", width=2.5)),
+            marker=dict(size=11 if r["name"] == top else 9, color=c, line=dict(color="white", width=1.5)),
             customdata=[[abs(est), word, r["res"]["low"], r["res"]["high"], r["res"]["n_sites"], r["res"]["n"]]],
             hovertemplate=("<b>%{y}</b><br>%{customdata[0]:.1f} days %{customdata[1]} per °F warmer<br>"
                            "95% range %{customdata[2]:.1f} to %{customdata[3]:.1f} days earlier<br>"
@@ -458,61 +461,74 @@ def region_sensitivity_figure(rows: list[dict], x_range: tuple[float, float] = R
             showlegend=False,
         ))
         fig.add_annotation(                                            # number, above the dot
-            x=est, y=r["name"], yshift=16, xanchor="center", showarrow=False,
-            text=f"<b>{abs(est):.1f}</b>", font=dict(size=12, color=INK),
+            x=est, y=r["name"], yshift=11, xanchor="center", showarrow=False,
+            text=f"<b>{abs(est):.1f}</b>", font=dict(size=10, color=INK),
         )
     for r in none:
         fig.add_annotation(x=x_min, y=r["name"], xanchor="left", xshift=6, showarrow=False,
-                           text="<i>not enough sites</i>", font=dict(size=12, color="#8A948E"))
+                           text="<i>not enough sites</i>", font=dict(size=10, color="#8A948E"))
 
     # Whole-day ticks, positive either side of the baseline
     ticks = list(range(int(np.ceil(x_min)), int(np.floor(x_max)) + 1))
     fig.update_layout(
-        height=110 + 48 * max(len(rows), 1),
-        margin=dict(l=10, r=10, t=50, b=60), plot_bgcolor="white", hoverlabel=HOVER_LABEL,
+        height=78 + 30 * max(len(rows), 1),                           # petite: 30 px a row
+        margin=dict(l=6, r=6, t=30, b=44), hoverlabel=HOVER_LABEL,
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",   # see-through: sits on the box's color
         xaxis=dict(range=[x_min, x_max], tickvals=ticks, ticktext=[str(abs(t)) for t in ticks],
-                   showgrid=True, gridcolor="#EEF0EE", zeroline=True, zerolinecolor="#5B6660", zerolinewidth=1.5,
-                   fixedrange=True),
+                   showgrid=True, gridcolor="#EEF0EE", zeroline=True, zerolinecolor="#5B6660", zerolinewidth=1.2,
+                   fixedrange=True, tickfont=dict(size=10, color="#8A948E")),
         yaxis=dict(categoryorder="array", categoryarray=order, fixedrange=True, showgrid=False,
                    tickvals=order, ticktext=[n + ("  🌸" if n == top else "") for n in order],
-                   tickfont=dict(size=13, color=INK), automargin=True, ticksuffix="  "),
+                   tickfont=dict(size=11, color=INK), automargin=True, ticksuffix=" "),
     )
     for text, anchor, shift in [("← Earlier bloom", "right", -6), ("Later bloom →", "left", 6)]:
-        fig.add_annotation(text=text, xref="x", yref="paper", x=0, y=1, xshift=shift, yshift=10,
-                           xanchor=anchor, yanchor="bottom", showarrow=False, font=dict(size=12, color="#16201B"))
-    fig.add_annotation(text="Days per 1 °F warmer spring", xref="paper", yref="paper", x=0.5, y=0, yshift=-28,
-                       xanchor="center", yanchor="top", showarrow=False, font=dict(size=12, color="#5B6660"))
+        fig.add_annotation(text=text, xref="x", yref="paper", x=0, y=1, xshift=shift, yshift=6,
+                           xanchor=anchor, yanchor="bottom", showarrow=False, font=dict(size=10, color="#16201B"))
+    fig.add_annotation(text="Days per 1 °F warmer spring", xref="paper", yref="paper", x=0.5, y=0, yshift=-22,
+                       xanchor="center", yanchor="top", showarrow=False, font=dict(size=10, color="#5B6660"))
     return fig
 
 
 def region_sensitivity_html(rows: list[dict]) -> str:
-    """Which region's plants respond most to a warm spring, and whether the difference is clear."""
+    """Which region's plants respond most to a warm spring: the answer in words, and every region
+    ranked with its number, in one box in the top region's color (blue for the Upper Midwest)."""
     have = sorted([r for r in rows if r["res"] is not None], key=lambda r: -r["res"]["days_per_F"])
+    none = [r for r in rows if r["res"] is None]
     if len(have) < 2:
         return ('<div class="answer"><span class="answer-lab">Region most sensitive to temperature change</span>'
                 '<span class="answer-big">Not enough regions with data to compare.</span></div>')
     top, low = have[0], have[-1]
-    big = (
-        f"The {top['name']}. Flowers in this region bloom "
-        f"{top['res']['days_per_F']:.1f} days earlier per °F warmer, "
-        f"compared with {low['res']['days_per_F']:.1f} days in the {low['name']}."
+    c = REGION_COLORS.get(top["name"], GREEN)
+    big = f"The {top['name']}"          # just the name: its number is in the list beside it
+    hi_d, lo_d = top["res"]["days_per_F"], low["res"]["days_per_F"]
+    if lo_d > 0.2:
+        why = f"Its flowers shift about {hi_d / lo_d:.1f}× as many days as the {low['name']}'s."
+    else:
+        why = f"Its flowers shift {hi_d:.1f} days; the {low['name']}'s barely shift at all."
+    # The ranked list: a dot in each region's chart color, its name, and its number
+    items = ""
+    for k, r in enumerate(have):
+        first = k == 0
+        items += (
+            f'<li class="rank-row{" rank-top" if first else ""}">'
+            f'<i class="rank-dot" style="background:{REGION_COLORS.get(r["name"], GRAY)}"></i>'
+            f'<span class="rank-name">{r["name"]}</span>'
+            f'<span class="rank-num">{r["res"]["days_per_F"]:.1f}</span></li>'
+        )
+    for r in none:
+        items += (f'<li class="rank-row"><i class="rank-dot" style="background:{GRAY_LIGHT}"></i>'
+                  f'<span class="rank-name">{r["name"]}</span><span class="rank-num rank-na">not enough sites</span></li>')
+    return (
+        f'<div class="answer region-answer" style="background:{_tint(c, 0.1)}; border:2px solid {c};">'
+        f'<div class="region-words">'
+        f'<span class="answer-lab" style="color:{c};">🌸 Region most sensitive to temperature change</span>'
+        f'<span class="answer-big" style="font-size:2rem; line-height:1.15; margin:0.2rem 0 0.35rem;">{big}</span>'
+        f'<span class="answer-why">{why}</span></div>'
+        f'<div class="region-list"><span class="rank-head">Days earlier per 1 °F warmer spring · all species</span>'
+        f'<ol class="rank">{items}</ol></div>'
+        f'</div>'
     )
 
-    clear = (
-        f"This suggests that bloom timing in the {top['name']} has a stronger "
-        f"relationship with spring temperature than in the {low['name']}. "
-        "Combined with how much each region has warmed, these estimates help "
-        "show how temperature changes may correlate into shifts in bloom dates."
-    )
-    # The box takes the top region's color from the chart (blue for the Upper Midwest)
-    c = REGION_COLORS.get(top["name"], GREEN)
-    return (
-    f'<div class="answer" style="background:{_tint(c, 0.1)}; border:2px solid {c};">'
-    f'<span class="answer-lab" style="color:{c};">🌸 Region most sensitive to temperature change</span>'
-    f'<span class="answer-big">{big}</span>'
-    f'<span class="answer-why">{clear}</span>'
-    f'</div>'
-    )
 
 def scatter_figure(d: pd.DataFrame, res: dict | None, species_label: str) -> go.Figure:
     """Each dot: one site in one year, compared with that site's own average."""
@@ -531,7 +547,7 @@ def scatter_figure(d: pd.DataFrame, res: dict | None, species_label: str) -> go.
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=x, y=y, mode="markers",
-        marker=dict(size=7, color=GREEN, opacity=0.35, line=dict(width=0)),
+        marker=dict(size=8, color=GREEN, opacity=0.5, line=dict(width=1, color="white")),
         customdata=hover,
         hovertemplate=(
             "<b>Site S%{customdata[0]} (%{customdata[1]}), Year %{customdata[2]}</b><br>"
@@ -542,10 +558,11 @@ def scatter_figure(d: pd.DataFrame, res: dict | None, species_label: str) -> go.
         showlegend=False,
     ))
     # warmer spring = right, earlier bloom = down
-    for text, x_, y_, xa, ya in [("Warmer Spring, Earlier Bloom", 1, 0, "right", "bottom"), ("Cooler Spring, Later Bloom", 0, 1, "left", "top")]:
+    for text, x_, y_, xa, ya, c in [("Warmer Spring, Earlier Bloom", 1, 0, "right", "bottom", "#C8541F"),
+                                    ("Cooler Spring, Later Bloom", 0, 1, "left", "top", "#3B73B9")]:
         # A white label background, drawn on top of the dots and the line, keeps the words readable
         fig.add_annotation(text=text, xref="paper", yref="paper", x=x_, y=y_, xanchor=xa, yanchor=ya,
-                           showarrow=False, font=dict(size=12, color="#5B6660"),
+                           showarrow=False, font=dict(size=12, color=c),
                            bgcolor="rgba(255,255,255,0.92)", borderpad=4)
     if res is not None:
         # the fitted line: days = slope × °F
@@ -555,20 +572,30 @@ def scatter_figure(d: pd.DataFrame, res: dict | None, species_label: str) -> go.
             line=dict(color=INK, width=2.5), hoverinfo="skip", showlegend=False,
         ))
     fig.update_layout(
-        height=460,
-        margin=dict(l=10, r=10, t=10, b=10),   # automargin below makes room for the axis titles
+        height=TOP_CHART_HEIGHT,
+        margin=dict(l=80, r=10, t=44, b=56),   # room on the left for the earlier/later labels; top and bottom match the species chart
         plot_bgcolor="white", hoverlabel=HOVER_LABEL,
         xaxis=dict(
-            title="Spring Temperature Difference from Site Average (°F)",
             range=[-AXIS_LIMIT_F - 0.3, AXIS_LIMIT_F + 0.3], zeroline=True, zerolinecolor="#C9D0CB",
-            gridcolor="#EEF0EE", ticksuffix=" °F", fixedrange=True, automargin=True,
+            gridcolor="#EEF0EE", ticksuffix=" °F", fixedrange=True, automargin=False, tickfont=TICK_FONT,
         ),
         yaxis=dict(
-            title="Bloom-Date Difference from Site Average (Days)",
-            range=[-AXIS_LIMIT_DAYS - 2, AXIS_LIMIT_DAYS + 2], zeroline=True, zerolinecolor="#C9D0CB",
-            gridcolor="#EEF0EE", fixedrange=True, automargin=True,
+            range=[-AXIS_LIMIT_DAYS - 2, AXIS_LIMIT_DAYS + 2], zeroline=True, zerolinecolor="#5B6660",
+            zerolinewidth=1.5, gridcolor="#EEF0EE", fixedrange=True, automargin=False, tickfont=TICK_FONT,
+            # positive numbers either way from 0, as on the species chart; the labels say which way is which
+            # no title: the ticks carry the unit (as the x axis shows °F) and the labels beside the axis
+            # say which way is earlier
+            tickvals=list(range(-40, 41, 10)), ticktext=[f"{abs(t)} d" for t in range(-40, 41, 10)],
         ),
     )
+    # Beside the y axis, either side of 0: later bloom up, earlier bloom down (as on the species chart)
+    for text, ya in [("Later bloom →", "bottom"), ("← Earlier bloom", "top")]:
+        fig.add_annotation(text=text, xref="paper", yref="y", x=0, y=0, xshift=-52, yshift=6 if ya == "bottom" else -6,
+                           textangle=-90, xanchor="center", yanchor=ya, showarrow=False,
+                           font=dict(size=12, color="#16201B"))
+    # Axis title in the same place and style as the species chart's
+    fig.add_annotation(text="Spring temperature vs site average (°F)", xref="paper", yref="paper", x=0.5, y=0,
+                       yshift=-28, xanchor="center", yanchor="top", showarrow=False, font=dict(size=12, color=MUTED))
     return fig
 
 
@@ -693,8 +720,18 @@ st.markdown(
 
     .st-key-species [data-testid="stWidgetLabel"] p,
     .st-key-plant_region [data-testid="stWidgetLabel"] p {
-        font-size: 1.2rem;
+        font-size: 0.95rem;
+        font-weight: 600;
     }
+
+    /* The filters box: a little tighter between its items */
+    .st-key-filters { gap: 0.6rem !important; }
+    /* One-line titles over the two charts, the same size so the charts line up */
+    .chart-title { font-size: clamp(1.05rem, 1.3vw, 1.2rem); font-weight: 700; color: #16201B; line-height: 1.3;
+                   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0.15rem 0 0 0; }
+
+    .filters-head { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+                    color: #5B6660; margin-bottom: 0.6rem; }
 
     /* Make the expander heading larger */
     div[data-testid="stExpander"] summary p {
@@ -733,8 +770,8 @@ with st.container(key="page-title"):
     st.title("How Do Different Flower Species React to a Warmer Spring?")
 
 st.write(
-    "How many days earlier does each species bloom when spring is 1 °F warmer, and does it differ by region? "
-    "Combined with the spring warming from page 1, this shows how far bloom dates may have shifted."
+    "Sensitivity is how many days earlier a species blooms for every 1 °F warmer spring. "
+    "This page measures it for each species and compares it across regions."
 )
 
 data = load_site_years()
@@ -767,10 +804,16 @@ def _keep_a_choice(key: str, fallback: str, shared_key: str) -> None:
 # Controls: species, then region
 
 # Controls: filters on the left, charts on the right
-filter_col, chart_left, chart_right = st.columns([1.5, 4, 4], gap="medium")
+# chart_right (the scatter plot) comes second and chart_left (the species chart) third
+filter_col, chart_right, chart_left = st.columns([2.4, 4, 4], gap="medium")   # wide enough for "Flowering dogwood"
 
-with filter_col:
-    st.markdown("### Filters")
+# The filters sit in a bordered box, so they read as a menu
+try:
+    filters_box = filter_col.container(border=True, key="filters")
+except TypeError:                                   # older Streamlit: no key on containers
+    filters_box = filter_col.container(border=True)
+with filters_box:
+    st.markdown('<div class="filters-head">Filters</div>', unsafe_allow_html=True)
 
 # Open on the species and region picked on any page
 if "_clicked_species" in st.session_state:
@@ -779,7 +822,7 @@ if "_clicked_species" in st.session_state:
 shared = st.session_state.get(SHARED_SPECIES)
 st.session_state["species"] = shared if shared in species_options else species_order[0]
 
-with filter_col:
+with filters_box:
     species = st.selectbox(
         "Species",
         species_options,
@@ -796,7 +839,7 @@ regions_present = [r for r in REGIONS if r in set(data["Region"].dropna())]
 shared = st.session_state.get(SHARED_REGION, ALL)
 st.session_state["plant_region"] = shared if shared in [ALL] + regions_present else ALL
 
-with filter_col:
+with filters_box:
     region = st.selectbox(
         "Region",
         [ALL] + regions_present,
@@ -842,7 +885,7 @@ region_label = "All regions" if region == ALL else region
 
 # with left:
 with chart_left:
-    st.subheader("How Bloom Dates Have Shifted")
+    st.markdown('<div class="chart-title">Sensitivity by Species</div>', unsafe_allow_html=True)
     # "All species" (every species pooled) is the top row, then each species
     results = [(labels[s], sensitivity(species_rows(in_region, s))) for s in species_options]
     # One x range for every region, so the axis stays put when the region changes
@@ -868,12 +911,12 @@ with chart_left:
         st.session_state["_sens_clicks"] = st.session_state.get("_sens_clicks", 0) + 1
         st.rerun()
     st.caption(
-        "Dot: best estimate of the bloom shift per 1 °F warmer. Bar: likely range (wider = less certain)."
+        "Dot = best estimate · bar = likely range"
     )
 
 # with right:
 with chart_right:
-    st.subheader("How Spring Temperature Relates to Bloom Timing")
+    st.markdown('<div class="chart-title">Temperature vs. Bloom Date</div>', unsafe_allow_html=True)
 
     if chosen.empty:
         st.info(f"No {labels[species].lower()} sites with at least {MIN_YEARS_PER_SITE} years in {region}. "
@@ -885,13 +928,10 @@ with chart_right:
         species_label = labels[species]
         def green(text: str) -> str:              # the chosen species and region, in the page's green
             return f'<span style="color:{GREEN}; font-weight:600">{text}</span>'
-        note = (
-            f"{green(species_label)}, {green(region_label.lower() if region == ALL else region_label)}: "
-            "each dot is one site in one year, compared with that site's usual spring temperature "
-            "and bloom date. "
-        )
-        if res is None:
-            note += "No trend line: too few sites or years for an estimate. "
+        # Same "dot = … · line = …" style as the caption under the species chart
+        note = (f"{green(species_label)}, {green(region_label.lower() if region == ALL else region_label)}"
+                " · dot = one site in one year")
+        note += " · line = trend" if res is not None else " · too few sites for a trend line"
 
         clipped = (
             (chosen["bloom_diff_days"].abs() > AXIS_LIMIT_DAYS)
@@ -899,45 +939,36 @@ with chart_right:
         ).sum()
 
         if clipped:
-            note += f"{clipped} dot(s) beyond the axes sit at the edge."
+            note += f" · {clipped} dot(s) beyond the axes sit at the edge"
 
         st.caption(note, unsafe_allow_html=True)
 
 # ---- Which region is most sensitive? (fixed: all species, every region) --------
 st.markdown("<div style='height: 25px;'></div>", unsafe_allow_html=True)
-st.subheader("Which region is most sensitive to a warmer spring?")
 region_rows = [dict(name=r, res=sensitivity(data[data["Region"] == r])) for r in regions_present]
 
 st.markdown(
     """
     <style>
-    .st-key-region-callout {
-        position: relative;
-        top: -30px;
-    }
+    .region-answer { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; align-items: center;
+                     max-width: 840px; margin-left: auto; margin-right: auto;
+                     flex-direction: unset; }
+    .region-words { display: flex; flex-direction: column; gap: 8px; }
+    .rank-head { display: block; font-size: 0.78rem; color: #5B6660; margin-bottom: 6px; }
+    .rank { list-style: none; margin: 0; padding: 0; }
+    .rank-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; margin: 0;
+                border-top: 1px solid rgba(22, 32, 27, 0.08); font-size: 1rem; color: #16201B; }
+    .rank-row:first-child { border-top: none; }
+    .rank-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; flex: none; }
+    .rank-name { flex: 1; }
+    .rank-num { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .rank-top .rank-name, .rank-top .rank-num { font-weight: 800; }
+    .rank-na { font-weight: 400; font-style: italic; color: #8A948E; }
     </style>
     """,
     unsafe_allow_html=True,
 )
-
-left, right = st.columns([3, 2], gap="small")
-
-with left:
-    st.plotly_chart(
-        region_sensitivity_figure(region_rows),
-        use_container_width=True,
-        config={"displayModeBar": False},
-    )
-    st.caption(
-        "Each dot represents the estimated number of days earlier flowers bloom "
-        "for every 1°F warmer, with all species pooled together within "
-        "each region. The shaded bar shows the 95% confidence interval around "
-        "the estimate. "
-    )
-
-with right:
-    with st.container(key="region-callout"):
-        st.markdown(region_sensitivity_html(region_rows), unsafe_allow_html=True)
+st.markdown(region_sensitivity_html(region_rows), unsafe_allow_html=True)
 
 
 with st.expander("About the Data and Analysis"):

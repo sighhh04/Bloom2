@@ -271,6 +271,25 @@ div[data-testid="stLayoutWrapper"]:has(> .st-key-equation),
 body [data-testid="stSelectboxVirtualDropdown"] [role="listbox"] { max-height: none !important; }
 body [data-testid="stSelectboxVirtualDropdown"] div[style*="overflow"] { height: auto !important; max-height: none !important; }
 .st-key-compare3 [data-testid="stWidgetLabel"] p { font-size: 1.5rem; }
+
+/* About the Data and Analysis expander */
+div[data-testid="stExpander"] summary p {
+    font-size: 1.2rem;
+    font-weight: 600;
+}
+
+div[data-testid="stExpander"] {
+    margin-top: 1.5rem !important;
+    margin-bottom: 1.5rem !important;
+}
+
+div[data-testid="stExpander"] details {
+    padding: 0;
+}
+
+div[data-testid="stExpander"] details > div {
+    padding: 1rem 1.5rem;
+}
 </style>
 """
 
@@ -636,24 +655,33 @@ with left:
 with right:
     st.markdown(answer_html(rows, compare, fixed), unsafe_allow_html=True)
 
-with st.expander("How this is calculated"):
+with st.expander("About the Data and Analysis"):
     st.markdown(
         f"""
-- **ΔT (page 1):** for each site, the average spring (March–June) temperature in {FLOWER_LABEL}
-  minus its own {BASELINE_LABEL} average, then averaged over the region's sites. Sites need at
-  least {MIN_FLOWER_YEARS} springs in {FLOWER_LABEL}.
-- **Sensitivity (page 2):** days earlier per 1 °F warmer spring, from comparing each site's warm
-  and cool years with its own average. "Compare regions" works it out separately
-  for each region's sites. "All species" pools every species, as on page 2.
-- **Bloom shift:** ΔT × sensitivity, for the same region. Its range uses the sensitivity's 95%
-  range; the uncertainty in ΔT is smaller and isn't included.
-- **Shift over time:** for each year, the average spring anomaly over the previous
-  {RUNNING_YEARS} springs (smoothing out single odd years), times the sensitivity.
-- **These are expected shifts, not observed ones.** None of the species has bloom records from
-  {BASELINE_LABEL} in these regions, so the shift is worked out from the two clocks rather than
-  measured. It assumes plants respond to long-term warming the way they respond to a warm year.
-"""
+        #### 1. Spring temperature change
+        - **Temperature difference (ΔT):** For each site, we calculate the average March–June temperature during {FLOWER_LABEL} and compare it with that site's average during {BASELINE_LABEL}. These differences are then averaged across sites within each region.
+        - **Sites included:** A site must have at least {MIN_FLOWER_YEARS} years of spring temperature data during {FLOWER_LABEL} and available baseline temperature data.
+
+        #### 2. Bloom sensitivity
+        - **Sensitivity estimate:** For each species, we estimate how many days earlier it tends to bloom for every 1°F increase in spring temperature. This is based on comparing each site's yearly temperatures and bloom dates with its own averages.
+        - **Regional estimates:** Sensitivity is calculated separately for each region when comparing regions. When "All species" is selected, observations from all species are pooled into one estimate.
+        - **95% confidence interval:** The range around each estimate accounts for the possibility that observations from the same site may be related across years.
+
+        #### 3. Estimating bloom shifts
+        - **Expected bloom shift:** We multiply the regional temperature change (ΔT) by the species' bloom sensitivity to estimate how many days earlier it may bloom compared with a {BASELINE_LABEL} climate.
+        - **Uncertainty range:** The range shown reflects the 95% confidence interval for bloom sensitivity. Uncertainty in the temperature change (ΔT) is not included.
+
+        #### 4. Tracking shifts over time
+        - **Running average:** For each year, we calculate the average spring temperature anomaly over the previous {RUNNING_YEARS} years. This smooths out individual year-to-year fluctuations.
+        - **Estimated shift:** The running temperature average is multiplied by the species' sensitivity to estimate how bloom timing may have shifted over time.
+
+        #### 5. Important limitation
+        - **Expected, not observed, shifts:** These are estimates rather than directly measured historical changes. None of the selected species has bloom records from {BASELINE_LABEL} in these regions.
+        - **Assumption:** The calculation assumes that plants respond to long-term warming in a similar way to how they respond to temperature differences between individual years.
+
+        These estimates describe associations between spring temperature and bloom timing; they do not establish that temperature changes alone cause flowers to bloom earlier or later.
+        """
     )
 
 # ---- Back to the other pages -------------------------------------------------
-page_links([(PREV_PAGE, "← Back: the Plant clock"), (FIRST_PAGE, "↺ Start over: the Climate clock")])
+page_links([(PREV_PAGE, "← Back: Plant clock")])

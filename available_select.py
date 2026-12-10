@@ -17,7 +17,7 @@ _select = components.component(
     css="""
         :host { display: block; font-family: var(--st-font, sans-serif); }
         [hidden] { display: none !important; }
-        label { display: block; font-size: 1.2rem; line-height: 1.6; margin-bottom: 8px;
+        label { display: block; font-size: 0.95rem; font-weight: 600; line-height: 1.6; margin-bottom: 8px;
                 color: var(--st-text-color, #16201B); }
         button { box-sizing: border-box; width: 100%; min-width: 0; height: 40px;
                  padding: 0 12px; border: 1px solid transparent; border-radius: 8px;

@@ -904,15 +904,37 @@ with chart_left:
         event = None
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
     points = (event or {}).get("selection", {}).get("points", []) if event else []
-    clicked = next((p.get("customdata") or p.get("y") for p in points if (p.get("customdata") or p.get("y"))), None)
     by_label = {v: k for k, v in labels.items()}
-    if clicked in by_label and by_label[clicked] != species:
-        st.session_state["_clicked_species"] = by_label[clicked]
+
+    def find_label(value):
+        if isinstance(value, str):
+            return value if value in by_label else None
+
+        if isinstance(value, (list, tuple, np.ndarray)):
+            for item in value:
+                result = find_label(item)
+                if result is not None:
+                    return result
+
+        return None
+
+
+    clicked_label = None
+
+    for point in points:
+        # Check y first because it contains the species name on both trace types.
+        clicked_label = find_label(point.get("y"))
+
+        if clicked_label is None:
+            clicked_label = find_label(point.get("customdata"))
+
+        if clicked_label is not None:
+            break
+
+    if clicked_label is not None and by_label[clicked_label] != species:
+        st.session_state["_clicked_species"] = by_label[clicked_label]
         st.session_state["_sens_clicks"] = st.session_state.get("_sens_clicks", 0) + 1
         st.rerun()
-    st.caption(
-        "Dot = best estimate · bar = likely range"
-    )
 
 # with right:
 with chart_right:

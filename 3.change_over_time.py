@@ -602,7 +602,7 @@ with st.expander("About the Data and Analysis"):
         f"""
         #### 1. Spring temperature change
         - **Temperature difference (ΔT):** For each site, we calculate the average March–June temperature during {FLOWER_LABEL} and compare it with that site's average during {BASELINE_LABEL}. These differences are then averaged across sites within each region.
-        - **Sites included:** We use sites with observations of the species included in this app, available baseline temperature data, and at least {MIN_FLOWER_YEARS} complete March–June temperature records during the averaging period.
+        - **Sites included:** We use sites with observations of the species included in this app, available benchmark temperature data, and at least {MIN_FLOWER_YEARS} complete March–June temperature records during the averaging period.
 
         #### 2. Bloom sensitivity
         - **Sensitivity estimate:** We estimate how many days bloom timing changes per 1°F warmer spring by comparing each site's yearly temperatures and first-bloom dates with its own averages. Each species at a site needs at least {MIN_YEARS_PER_SITE} paired years; an estimate requires at least {MIN_SITES_FOR_ESTIMATE} sites and 10 site-year observations.
@@ -614,7 +614,7 @@ with st.expander("About the Data and Analysis"):
         - **Reading the axis:** Below zero means earlier blooms; above zero means later blooms. Tick labels show the number of days in either direction.
 
         #### 4. What the estimates mean
-        These are modeled shifts, not directly measured changes since {BASELINE_LABEL}: the selected species lack bloom records from that baseline period in these regions. The calculation assumes the relationship between year-to-year temperature and bloom timing also applies to long-term warming. It does not establish that temperature alone causes the estimated shift.
+        These are modeled shifts, not directly measured changes since {BASELINE_LABEL}: the selected species lack bloom records from that benchmark period in these regions. The calculation assumes the relationship between year-to-year temperature and bloom timing also applies to long-term warming. It does not establish that temperature alone causes the estimated shift.
         """
     )
 

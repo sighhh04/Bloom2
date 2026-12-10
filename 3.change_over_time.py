@@ -488,7 +488,7 @@ st.session_state["region3"] = shared if shared in [ALL] + regions_present else A
 
 # Reserve the equation above the filters, then fill it with their selected values.
 equation_slot = st.empty()
-st.space("small")
+st.markdown("<div style='height: 0.75rem'></div>", unsafe_allow_html=True)
 filter_col, chart_col = st.columns([1.5, 10], gap="medium")
 with filter_col:
     st.subheader("Filters", anchor=False)

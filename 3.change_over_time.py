@@ -514,7 +514,7 @@ allowed_regions = [r for r in region_options if estimate_available(species, r)]
 
 # Reserve the equation above the filters, then fill it with their selected values.
 equation_slot = st.empty()
-st.space("small")
+st.markdown("<div style='height: 0.75rem'></div>", unsafe_allow_html=True)
 filter_col, chart_col = st.columns([1.5, 10], gap="medium")
 with filter_col:
     st.subheader("Filters", anchor=False)

@@ -312,6 +312,15 @@ TILE_CSS = """
 </style>
 """
 
+NEXT_CSS = """
+<style>
+.next { display: flex; flex-direction: column; gap: 4px; background: #E4EBDF; color: #16201B;
+        border: 1px solid #C9D6C4; border-radius: 14px; padding: 16px 22px; margin-top: 32px; }
+.next-lab { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #2E7D4F; }
+.next-q { font-size: 1.05rem; line-height: 1.5; }
+</style>
+"""
+
 
 def summary_tile_html(dt: float, region: str, n_sites: int) -> str:
     where = "the four regions" if region == ALL else f"the {region}"
@@ -329,11 +338,13 @@ def summary_tile_html(dt: float, region: str, n_sites: int) -> str:
 
 
 def next_page_html(dt: float, region: str) -> str:
+    where = "the four eastern regions" if region == ALL else f"the {region}"
     warmer = "warmer" if dt >= 0 else "cooler"
     return f"""
 <div class="next">
   <span class="next-lab">Next question</span>
-  <span class="next-q">What does {abs(dt):.1f} °F {warmer} mean for a flower?</span>
+  <span class="next-q">Spring in {where} is {abs(dt):.1f} °F {warmer} than in {BASELINE_LABEL}.
+  What does that mean for when a flower blooms?</span>
 </div>
 """
 
@@ -637,10 +648,14 @@ def show_region_map(fig: go.Figure) -> None:
 # ---- Links between the pages ---------------------------------------------------
 PAGE_LINK_CSS = """
 <style>
-div[data-testid="stPageLink"] a { border: 1px solid #C9D0CB; border-radius: 999px; padding: 6px 16px;
-                                  background: #FFFFFF; width: fit-content; }
+div[data-testid="stPageLink"] a {
+    border: 1px solid #C9D0CB; border-radius: 999px; padding: 6px 16px;
+    background: #FFFFFF; width: fit-content;
+}
 div[data-testid="stPageLink"] a:hover { border-color: #2E7D4F; background: #F1F7F3; }
 div[data-testid="stPageLink"] a p { font-weight: 600; }
+.st-key-page-links [data-testid="stPageLink"] { width: 100%; }
+.st-key-page-links [data-testid="column"]:last-child [data-testid="stPageLink"] a { margin-left: auto; }
 </style>
 """
 
@@ -663,16 +678,15 @@ def link_to(file_name: str, label: str) -> bool:
 
 
 def page_links(links: list[tuple[str, str]]) -> None:
-    """A row of links at the bottom of the page, or a note on how to make them work."""
+    """The Next button on the right, in the same place as on page 2."""
     st.markdown(PAGE_LINK_CSS, unsafe_allow_html=True)
-    ok = True
-    for col, (file_name, label) in zip(st.columns(len(links)), links):
-        with col, st.container(horizontal=True, horizontal_alignment="right"):
-            ok = link_to(file_name, label) and ok
+    with st.container(key="page-links"):
+        _, _, right = st.columns([1, 4, 1])
+        with right:
+            ok = link_to(*links[0])
     if not ok:
-        st.info("The links between pages work when the whole site is started with `streamlit run app.py` "
-                "(app.py sits in the same folder as the three page files).")
-
+        st.info("The links between pages work when the whole site is started with "
+                "`streamlit run app.py` (app.py sits in the same folder as the three page files).")
 
 # --------------------------------------------------------------------------
 # Page
@@ -779,5 +793,5 @@ with stripes_slot:
     st.markdown(stripes_footer_html(), unsafe_allow_html=True)
 
 # ---- Handoff to page 2 -------------------------------------------------------
-st.markdown(next_page_html(dt, region), unsafe_allow_html=True)
+st.markdown(NEXT_CSS + next_page_html(dt, region), unsafe_allow_html=True)
 page_links([(NEXT_PAGE, "Next: Sensitivity →")])

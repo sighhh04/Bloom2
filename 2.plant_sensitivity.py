@@ -68,6 +68,11 @@ AXIS_LIMIT_DAYS = 45         # scatter: y axis runs ±45 days (points beyond are
 AXIS_LIMIT_F = 6.0           # scatter: x axis runs ±6 °F
 LABEL_PLOT_WIDTH = 380       # species chart: typical plot width in pixels, used to leave room for the labels
 REGION_X_RANGE = (-4, 1)     # region chart: x axis, in days per °F (negative = earlier)
+# Species with no data in a region: grayed out in the filters (keys as in SPECIES, regions as in REGIONS)
+NO_DATA = {
+    "Upper Midwest": ["flowering dogwood", "American beech"],
+    "Southeast": ["silver maple"],
+}
 
 # The four NOAA NCEI U.S. climate regions with most of the flower data (same as page 1).
 # Sites in any other state are left out of the page.
@@ -327,6 +332,13 @@ def sensitivity_range(results: list[tuple[str, dict | None]]) -> tuple[float, fl
     return x_max - span, x_max
 
 
+def _range_text(lo: float, hi: float) -> str:
+    """The 95% range for the pop-up, as plotted (negative = earlier), in short lines."""
+    if lo * hi > 0:                                      # all on one side of the baseline
+        return f"Range {min(abs(lo), abs(hi)):.1f}–{max(abs(lo), abs(hi)):.1f} days"
+    return f"Range {abs(lo):.1f} earlier<br>to {abs(hi):.1f} later"
+
+
 def sensitivity_figure(results: list[tuple[str, dict | None]], selected: str,
                        x_range: tuple[float, float] | None = None) -> go.Figure:
     """One row per species, around a baseline in the middle: earlier bloom to the left, later
@@ -349,7 +361,9 @@ def sensitivity_figure(results: list[tuple[str, dict | None]], selected: str,
         y=[name for name, _ in results], x=[x_max - x_min] * len(results), base=[x_min] * len(results),
         orientation="h", width=0.9,
         marker=dict(color="rgba(0,0,0,0)", line=dict(width=0)),
-        customdata=[name for name, _ in results], hoverinfo="skip",
+        # "none", not "skip": no hover box, but the band still takes clicks, so one click anywhere
+        # on a row selects it ("skip" made only the small dot clickable)
+        customdata=[name for name, _ in results], hoverinfo="none",
         hoverlabel=dict(align="left"),
         selected=dict(marker=dict(opacity=1)), unselected=dict(marker=dict(opacity=1)),
         showlegend=False,
@@ -374,15 +388,11 @@ def sensitivity_figure(results: list[tuple[str, dict | None]], selected: str,
         fig.add_trace(go.Scatter(
             x=[est], y=[name], mode="markers",
             marker=dict(size=13, color=GREEN if on else GRAY, line=dict(color="white", width=2)),
-            customdata=[[abs(est), word, min(abs(lo), abs(hi)) if lo * hi > 0 else 0.0,
-                         max(abs(lo), abs(hi)), res["n_sites"], res["n"]]],
-            hovertemplate=(
-                f"<b>{name}</b><br>"
-                "%{customdata[0]:.2f} days %{customdata[1]} per °F warmer<br>"
-                f"95% range: {res['low']:.2f} to {res['high']:.2f} days earlier<br>"
-                "%{customdata[4]} sites · %{customdata[5]} site-years"
-                "<extra></extra>"
-            ),
+            # A narrow pop-up (short lines, small text) so it fits to the right of the dot: Plotly
+            # puts it on the left only when there isn't room on the right.
+            hovertemplate=f"<b>{name}</b><br>{abs(est):.1f} days {word}<br>per 1 °F warmer<br>"
+                          f"{_range_text(lo, hi)}<br>{res['n_sites']} sites<extra></extra>",
+            hoverlabel=dict(font=dict(size=12)),
             selected=dict(marker=dict(opacity=1)), unselected=dict(marker=dict(opacity=1)),
             showlegend=False,
         ))
@@ -412,9 +422,9 @@ def sensitivity_figure(results: list[tuple[str, dict | None]], selected: str,
     )
     # Axis title, with which way is which on either side of it
     # Above the chart: which way is which, on either side of the baseline. Under it: the axis title.
-    for text, anchor, shift in [("← Earlier bloom", "right", -6), ("Later bloom →", "left", 6)]:
+    for text, anchor, shift in [("← Earlier", "right", -6), ("Later →", "left", 6)]:     # same wording as page 3
         fig.add_annotation(text=text, xref="x", yref="paper", x=0, y=1, xshift=shift, yshift=10,
-                           xanchor=anchor, yanchor="bottom", showarrow=False, font=dict(size=12, color="#16201B"))
+                           xanchor=anchor, yanchor="bottom", showarrow=False, font=dict(size=12, color=INK))
     fig.add_annotation(text="Days per 1 °F warmer spring", xref="paper", yref="paper", x=0.5, y=0, yshift=-28,
                        xanchor="center", yanchor="top", showarrow=False, font=dict(size=12, color="#5B6660"))
     return fig
@@ -588,11 +598,10 @@ def scatter_figure(d: pd.DataFrame, res: dict | None, species_label: str) -> go.
             tickvals=list(range(-40, 41, 10)), ticktext=[f"{abs(t)} d" for t in range(-40, 41, 10)],
         ),
     )
-    # Beside the y axis, either side of 0: later bloom up, earlier bloom down (as on the species chart)
-    for text, ya in [("Later bloom →", "bottom"), ("← Earlier bloom", "top")]:
-        fig.add_annotation(text=text, xref="paper", yref="y", x=0, y=0, xshift=-52, yshift=6 if ya == "bottom" else -6,
-                           textangle=-90, xanchor="center", yanchor=ya, showarrow=False,
-                           font=dict(size=12, color="#16201B"))
+    # At the top and bottom ends of the y axis, as on page 3: later bloom up, earlier bloom down
+    for text, y_, anchor in (("↑ Later", 1, "bottom"), ("↓ Earlier", 0, "top")):
+        fig.add_annotation(text=text, xref="paper", yref="paper", x=0, y=y_, xshift=-16,
+                           xanchor="right", yanchor=anchor, showarrow=False, font=dict(size=12, color=INK))
     # Axis title in the same place and style as the species chart's
     fig.add_annotation(text="Spring temperature vs site average (°F)", xref="paper", yref="paper", x=0.5, y=0,
                        yshift=-28, xanchor="center", yanchor="top", showarrow=False, font=dict(size=12, color=MUTED))
@@ -815,40 +824,71 @@ except TypeError:                                   # older Streamlit: no key on
 with filters_box:
     st.markdown('<div class="filters-head">Filters</div>', unsafe_allow_html=True)
 
+# Regions where any species has sites
+regions_present = [r for r in REGIONS if r in set(data["Region"].dropna())]
+region_options = [ALL] + regions_present
+
+# Species/region pairs with no data (NO_DATA, in the settings at the top) are grayed out and
+# can't be picked in the dropdowns: a species in the Region list, a region in the Species list.
+has_data = {(s, r): s not in NO_DATA.get(r, []) for s in species_options for r in region_options}
+
 # Open on the species and region picked on any page
 if "_clicked_species" in st.session_state:
     st.session_state[SHARED_SPECIES] = st.session_state.pop("_clicked_species")
+start_species = st.session_state.get(SHARED_SPECIES)
+start_species = start_species if start_species in species_options else species_order[0]
+start_region = st.session_state.get(SHARED_REGION, ALL)
+start_region = start_region if start_region in region_options else ALL
+if not has_data[(start_species, start_region)]:      # e.g. a pair picked on page 3: keep the species
+    start_region = ALL
+st.session_state["species"] = start_species
+st.session_state["plant_region"] = start_region
 
-shared = st.session_state.get(SHARED_SPECIES)
-st.session_state["species"] = shared if shared in species_options else species_order[0]
+
+def _pick(key: str, shared_key: str) -> None:
+    """A new species or region was picked. If the pair has no data (a grayed-out choice, picked
+    with the keyboard), go back to the previous choice and say why. Otherwise remember the
+    choice for the other pages."""
+    new_species = st.session_state["species"]
+    new_region = st.session_state["plant_region"]
+    if has_data[(new_species, new_region)]:
+        st.session_state[shared_key] = st.session_state[key]
+        return
+    st.session_state[key] = st.session_state.get(shared_key)        # the previous choice
+    where = "the four regions" if new_region == ALL else f"the {new_region}"
+    st.session_state["_no_data_note"] = f"There's no {labels[new_species].lower()} data in {where}."
+
 
 with filters_box:
     species = st.selectbox(
-        "Species",
-        species_options,
-        format_func=labels.get,
-        key="species",
-        on_change=_keep_a_choice,
-        args=("species", species_order[0], SHARED_SPECIES),
+        "Species", species_options, format_func=labels.get, key="species",
+        on_change=_pick, args=("species", SHARED_SPECIES),
     )
-
-st.session_state[SHARED_SPECIES] = species
-
-# Regions where any species has sites
-regions_present = [r for r in REGIONS if r in set(data["Region"].dropna())]
-shared = st.session_state.get(SHARED_REGION, ALL)
-st.session_state["plant_region"] = shared if shared in [ALL] + regions_present else ALL
-
-with filters_box:
     region = st.selectbox(
-        "Region",
-        [ALL] + regions_present,
-        key="plant_region",
-        on_change=_keep_a_choice,
-        args=("plant_region", ALL, SHARED_REGION),
+        "Region", region_options, key="plant_region",
+        on_change=_pick, args=("plant_region", SHARED_REGION),
     )
-
+st.session_state[SHARED_SPECIES] = species
 st.session_state[SHARED_REGION] = region
+if "_no_data_note" in st.session_state:
+    st.toast(st.session_state.pop("_no_data_note"))
+
+# Gray out the choices with no data. A dropdown's list is drawn outside the filters box, so each
+# rule applies while that dropdown is open (its input says aria-expanded="true") and picks the
+# options by position. pointer-events: none makes them unclickable.
+gray_rules = []
+for widget_key, options, no_data in [
+    ("species", species_options, [not has_data[(s, region)] for s in species_options]),
+    ("plant_region", region_options, [not has_data[(species, r)] for r in region_options]),
+]:
+    for k, off in enumerate(no_data):
+        if off:
+            gray_rules.append(
+                f'body:has(.st-key-{widget_key} input[aria-expanded="true"]) [role="option"]:nth-child({k + 1})'
+                " { opacity: 0.35; pointer-events: none; cursor: default; }"
+            )
+if gray_rules:
+    st.markdown("<style>" + "\n".join(gray_rules) + "</style>", unsafe_allow_html=True)
 
 # # Open on the species and region picked on any page (page 3 shares both, page 1 the region)
 # if "_clicked_species" in st.session_state:   # a row clicked in the "Every species compared" chart
@@ -931,7 +971,9 @@ with chart_left:
         if clicked_label is not None:
             break
 
-    if clicked_label is not None and by_label[clicked_label] != species:
+    # (a species with no data in this region can't be picked, as in the dropdown)
+    if (clicked_label is not None and by_label[clicked_label] != species
+            and has_data[(by_label[clicked_label], region)]):
         st.session_state["_clicked_species"] = by_label[clicked_label]
         st.session_state["_sens_clicks"] = st.session_state.get("_sens_clicks", 0) + 1
         st.rerun()

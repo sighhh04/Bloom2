@@ -780,4 +780,4 @@ with stripes_slot:
 
 # ---- Handoff to page 2 -------------------------------------------------------
 st.markdown(next_page_html(dt, region), unsafe_allow_html=True)
-page_links([(NEXT_PAGE, "Next: Plant clock")])
+page_links([(NEXT_PAGE, "Next: Sensitivity")])

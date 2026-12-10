@@ -27,7 +27,7 @@ pages = {
                                  icon=":material/home:", default=True),
     "1.region_temps.py": st.Page(HERE / "1.region_temps.py", title="1 · Spring warming",
                                  icon=":material/thermostat:", url_path="region-temps"),
-    "2.plant_sensitivity.py": st.Page(HERE / "2.plant_sensitivity.py", title="2 · Plant clock",
+    "2.plant_sensitivity.py": st.Page(HERE / "2.plant_sensitivity.py", title="2 · Sensitivity",
                                       icon=":material/local_florist:", url_path="plant-sensitivity"),
     "3.change_over_time.py": st.Page(HERE / "3.change_over_time.py", title="3 · Bloom shift",
                                      icon=":material/event:", url_path="change-over-time"),

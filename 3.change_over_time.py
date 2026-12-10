@@ -481,7 +481,7 @@ st.set_page_config(page_title="Two Clocks · Bloom shift", layout="wide")
 st.markdown(PAGE_CSS, unsafe_allow_html=True)
 
 st.caption("STEP 3 · PUTTING THE CLOCKS TOGETHER")
-st.title("So how far have blooms moved, and does region matter?")
+st.title("So How Far Have Blooms Moved, and Does Region Matter?")
 st.write(
     "Multiply the two clocks: how much warmer spring has been in the flower years than in "
     f"{BASELINE_LABEL} (page 1), times how many days earlier a species blooms per °F (page 2). "

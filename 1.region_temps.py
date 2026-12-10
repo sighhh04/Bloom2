@@ -73,11 +73,11 @@ DOT_SIZE_ALL = 7                     # map: smaller dots for the "All regions" v
 HOVER_OUTLINE = "#000000"            # map: outline of the dot under the mouse
 HOVER_OUTLINE_WIDTH = 3
 HOVER_SIZE = 14
-MAP_HEIGHT = 645                     # map: height in pixels; its map area lines up with the four strips
-                                     # beside it, and the color legend sits just below them
+MAP_HEIGHT = 645                     # map: height in pixels
 STRIP_ROW_HEIGHT = 142               # "every region" chart: height of each region's row, title included
 FADED_STRIP_OPACITY = 0.3            # "every region" chart: the strips of regions that aren't selected
 MAP_PADDING_DEG = 0.6                # map: margin (in degrees) around the region it opens on
+MAP_DEFAULT_ZOOM = 1.344             # map: 20% closer than the previous 1.12 default
 MAX_ZOOM = 8                         # map: how far the user can zoom in, relative to the opening view
 # (Zooming out stops when all four regions fill the map; see region_map/index.html.)
 
@@ -305,7 +305,7 @@ TILE_CSS = """
 .tile { background: #EEF7F1; border: 2px solid #2E7D4F; border-radius: 16px; padding: 14px 20px 16px;
         box-shadow: 0 2px 10px rgba(22, 32, 27, 0.08); }
 .tile-row { display: flex; align-items: center; gap: 16px; margin-top: 4px; }
-.tile-lab { display: block; line-height: 1.3; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #2E7D4F; }
+.tile-lab { display: block; line-height: 1.3; font-size: 1.1rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #2E7D4F; }
 .tile-num { font-size: 2.4rem; font-weight: 800; line-height: 1.1; color: #16201B; white-space: nowrap; }
 .tile-txt { font-size: 0.88rem; color: #4A554F; line-height: 1.4; }
 .tile-txt span { display: inline; }
@@ -341,8 +341,8 @@ def next_page_html(dt: float, region: str) -> str:
 # --------------------------------------------------------------------------
 # Chart
 # --------------------------------------------------------------------------
-def stripes_figure(series: pd.DataFrame, region: str, title: str = "", subtitle: str = "") -> go.Figure:
-    """One bar per spring. The title and subtitle sit at the top left, level with the color legend."""
+def stripes_figure(series: pd.DataFrame, region: str) -> go.Figure:
+    """One bar per spring; the caption and legend are rendered in a row below."""
     years = series["Year"].tolist()
     anomalies = series["anomaly_F"].round(2).tolist()
     sites = series["n_sites"].tolist()
@@ -359,13 +359,7 @@ def stripes_figure(series: pd.DataFrame, region: str, title: str = "", subtitle:
             zmax=COLOR_LIMIT_F,
             zmid=0,
             xgap=0,
-            showscale=True,
-            colorbar=dict(
-                title=dict(text="Cooler or warmer than the benchmark (°F)", side="top", font=dict(size=12)),
-                orientation="h", y=1.06, yanchor="bottom", x=1, xanchor="right",
-                len=0.3, thickness=10,
-                tickvals=[-3, -2, -1, 0, 1, 2, 3], ticktext=["−3", "−2", "−1", "0", "+1", "+2", "+3"],
-            ),
+            showscale=False,
             hovertemplate=(
                 "<b>Spring %{x}</b><br>"
                 "%{text}<extra></extra>"
@@ -373,8 +367,8 @@ def stripes_figure(series: pd.DataFrame, region: str, title: str = "", subtitle:
         )
     )
     fig.update_layout(
-        height=235,
-        margin=dict(l=24, r=24, t=80, b=30, autoexpand=False),
+        height=160,
+        margin=dict(l=24, r=24, t=10, b=30, autoexpand=False),
         hoverlabel=HOVER_LABEL,
         plot_bgcolor="white",
         xaxis=dict(
@@ -383,16 +377,26 @@ def stripes_figure(series: pd.DataFrame, region: str, title: str = "", subtitle:
         ),
         yaxis=dict(visible=False, fixedrange=True),
     )
-    # Title and subtitle on the left, level with the color legend on the right
-    fig.add_annotation(
-        text=f"<b>{title}</b>", xref="paper", yref="paper", x=0, y=1, yshift=34,
-        xanchor="left", yanchor="bottom", showarrow=False, font=dict(size=20, color="#16201B"),
-    )
-    fig.add_annotation(
-        text=subtitle, xref="paper", yref="paper", x=0, y=1, yshift=12,
-        xanchor="left", yanchor="bottom", showarrow=False, font=dict(size=13, color="#5B6660"),
-    )
     return fig
+
+
+def stripes_footer_html() -> str:
+    """Let the full caption wrap naturally into the space beside the legend."""
+    gradient = ", ".join(f"{color} {position * 100:g}%" for position, color in COLORSCALE)
+    ticks = "".join(f"<span>{label}</span>" for label in ["−3", "−2", "−1", "0", "+1", "+2", "+3"])
+    return f"""
+<div style="display:flex; align-items:center; gap:24px; padding:0 24px; color:#5B6660;">
+  <div style="flex:1; min-width:0; font-size:13px; line-height:1.5;">
+    Each bar represents that year's spring temperature, from {SHOW_YEARS[0]} (right after the benchmark) to {SHOW_YEARS[1]}.
+    Red springs were warmer than the benchmark, blue cooler: look for the shift from left to right.
+  </div>
+  <div style="flex:0 0 35%; font-size:12px;">
+    <div style="margin-bottom:4px;">Difference from benchmark (°F)</div>
+    <div style="height:10px; background:linear-gradient(to right, {gradient});"></div>
+    <div style="display:flex; justify-content:space-between; margin-top:4px;">{ticks}</div>
+  </div>
+</div>
+"""
 
 
 def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str = ALL) -> go.Figure:
@@ -408,12 +412,12 @@ def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str =
         dim = selected != ALL and r != selected
         color = "#9AA39E" if dim else "#16201B"
         titles.append(
-            f"<span style='color:{color}'><b>{r}</b>  "
-            f"{trend_per_decade(region_series(spring, r)):+.1f} °F per decade · {n_sites} sites</span>"
+            f"<span style='color:{color}'><b>{r}</b> · {n_sites} sites</span>"
         )
     fig = make_subplots(
         rows=len(regions), cols=1, subplot_titles=titles, shared_xaxes=True,
-        vertical_spacing=0.32 / len(regions),
+        # Leave room for each strip's year ticks and the next region's title.
+        vertical_spacing=0.48 / len(regions),
     )
     for i, r in enumerate(regions):
         series = region_series(spring, r)
@@ -445,13 +449,12 @@ def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str =
     # Titles sit at the left edge, just above each strip
     for ann in fig.layout.annotations:
         ann.update(font=dict(size=13), x=0, xanchor="left")
-    # Years are labeled once, under the bottom strip
+    # Label the same years beneath every region's strip.
     years = region_series(spring, ALL)["Year"]
-    fig.update_xaxes(showticklabels=False, ticks="", showgrid=False, fixedrange=True)
     fig.update_xaxes(
-        showticklabels=True, ticks="outside",
+        showticklabels=True, ticks="outside", showgrid=False, fixedrange=True,
+        tickangle=0, tickfont=dict(size=12),
         tickvals=sorted(set(range(1990, int(years.max()) + 1, 10)) | {int(years.min()), int(years.max())}),
-        row=len(regions), col=1,
     )
     fig.update_yaxes(visible=False, fixedrange=True)
     fig.update_layout(
@@ -487,7 +490,7 @@ def map_view(region: str) -> dict:
         projection=dict(
             type="albers", parallels=[lat_range[0] + 0.25 * (lat_range[1] - lat_range[0]),
                                       lat_range[0] + 0.75 * (lat_range[1] - lat_range[0])],
-            rotation=dict(lon=center_lon), scale=1,
+            rotation=dict(lon=center_lon), scale=MAP_DEFAULT_ZOOM,
         ),
     )
 
@@ -567,13 +570,7 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
                     color=d["delta_t_F"].tolist(), opacity=opacity,
                     colorscale=COLORSCALE, cmin=-SITE_DT_LIMIT_F, cmax=SITE_DT_LIMIT_F, cmid=0,
                     line=dict(width=DOT_OUTLINE_WIDTH, color=DOT_OUTLINE_COLOR),
-                    showscale=selected,
-                    colorbar=dict(
-                        # title=dict(text=f"ΔT: spring {FLOWER_LABEL} vs {BASELINE_LABEL} (°F)", side="top"),
-                        title=dict(text=f"°F, {FLOWER_LABEL} vs benchmark", side="top"),
-                        orientation="h", y=-0.015, yanchor="top", x=0.5, xanchor="center",
-                        len=0.6, thickness=10, tickvals=[-2, -1, 0, 1, 2],
-                    ),
+                    showscale=False,
                 ),
                 # customdata=np.stack([d["Name"], d["State"], d["Region"].fillna("—"), d["Species"].fillna("—"),
                 #                      d["delta_t_F"].map(lambda v: signed(v, 2))], axis=-1).tolist(),
@@ -619,7 +616,7 @@ def site_map_figure(site_trends: pd.DataFrame, region: str) -> go.Figure:
         showsubunits=False, showframe=False, bgcolor=OCEAN_COLOR,
         **map_view(region),
     )
-    fig.update_layout(height=MAP_HEIGHT, margin=dict(l=0, r=0, t=0, b=70), dragmode="pan", hoverlabel=HOVER_LABEL)
+    fig.update_layout(height=MAP_HEIGHT, margin=dict(l=0, r=0, t=0, b=0), dragmode="pan", hoverlabel=HOVER_LABEL)
     return fig
 
 
@@ -683,7 +680,7 @@ def page_links(links: list[tuple[str, str]]) -> None:
     st.markdown(PAGE_LINK_CSS, unsafe_allow_html=True)
     ok = True
     for col, (file_name, label) in zip(st.columns(len(links)), links):
-        with col:
+        with col, st.container(horizontal=True, horizontal_alignment="right"):
             ok = link_to(file_name, label) and ok
     if not ok:
         st.info("The links between pages work when the whole site is started with `streamlit run app.py` "
@@ -723,7 +720,7 @@ spring = load_spring_anomalies()
 # except TypeError:                                    # older Streamlit: no key, so the strip just scrolls
 #     equation_slot = st.container()
 
-# The stripes (with their color legend on top) come first on the page, the region
+# The stripes (with their caption and legend below) come first on the page, the region
 # buttons below them. Streamlit runs top to bottom, so we reserve a slot for the
 # stripes now and fill it once the buttons have told us which region is chosen.
 stripes_slot = st.container()
@@ -754,16 +751,13 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# The region buttons on the left, and spring warming for that region in a big box on the right
-try:
-    # same proportions as the charts below, so the box is exactly as wide as the map
-    pick_col, value_col = st.columns([3, 2], gap="large", vertical_alignment="center")
-except TypeError:            # older Streamlit: no vertical_alignment
-    pick_col, value_col = st.columns([3, 2], gap="large")
+# Keep both sides in one top-aligned row so the map's height doesn't push
+# the regional chart away from its selector.
+pick_col, map_col = st.columns([3, 2], gap="large")
 with pick_col:
     if hasattr(st, "segmented_control"):
         region = st.segmented_control(
-            "**Choose a region**", options, key="region", on_change=_fall_back_to_all
+            "**Choose a Region**", options, key="region", on_change=_fall_back_to_all
         ) or ALL
     else:
         region = st.radio("**Choose a region**", options, horizontal=True, key="region", on_change=_fall_back_to_all)
@@ -773,48 +767,30 @@ series = region_series(spring, region)
 trend = trend_per_decade(series)
 n_sites = spring.loc[spring["Region"] == region, "Site_ID"].nunique() if region != ALL else spring["Site_ID"].nunique()
 dt, dt_sites = delta_t(spring, region)
-with value_col:
-    st.markdown(TILE_CSS + summary_tile_html(dt, region, dt_sites), unsafe_allow_html=True)
-st.markdown("")
+with pick_col:
+    st.subheader("Yearly Temperatures Across the Regions", anchor=False)
+    st.plotly_chart(all_regions_figure(spring, present, region), use_container_width=True, config={"displayModeBar": False})
+
+with map_col:
+    site_trends = load_site_trends(spring)
+    with st.container(key="observation_map", gap="xxsmall"):
+        st.subheader("Change in Temperature at Observation Sites", anchor=False)
+        show_region_map(site_map_figure(site_trends, region))
+        st.caption("Each dot is a flower observation site.")
+        st.markdown(TILE_CSS + summary_tile_html(dt, region, dt_sites), unsafe_allow_html=True)
 
 # with equation_slot:
 #     st.markdown(equation_html(dt, region, dt_sites), unsafe_allow_html=True)
 
-# with stripes_slot:
-#     label = f"<b>{region} · trend {trend / 10:+.3f} °F per year since {SHOW_YEARS[0]}</b> · {n_sites} sites"
-#     st.plotly_chart(stripes_figure(series, region, label), use_container_width=True, config={"displayModeBar": False})
-
 with stripes_slot:
     all_series = region_series(spring, ALL)
-    all_trend = trend_per_decade(all_series)
-    all_sites = spring["Site_ID"].nunique()
-    # label = f"<b>All regions · trend {all_trend:+.2f} °F per decade since {SHOW_YEARS[0]}</b> · {all_sites} sites"
+    st.subheader("Yearly Average Spring Temperature Across All Four Regions vs the Benchmark", anchor=False)
     st.plotly_chart(
-        stripes_figure(all_series, ALL,
-                       title=f"Average spring temperature each year vs the benchmark, {SHOW_LABEL}",
-                       subtitle=f"All four regions · warming trend {all_trend:+.1f} °F per decade"),
+        stripes_figure(all_series, ALL),
         use_container_width=True, config={"displayModeBar": False},
     )
-    st.caption(
-        f"Each bar is one spring, from {SHOW_YEARS[0]} (right after the benchmark) to {SHOW_YEARS[1]}. "
-        "Red springs were warmer than the benchmark, blue cooler: look for the shift from left to right."
-    )
-
-# ---- Every region side by side, and the map --------------------------------
-left, right = st.columns([3, 2], gap="large")     # narrower map column keeps the map about as tall as it is wide
-
-with left:
-    st.subheader("By region", anchor=False)
-    st.plotly_chart(all_regions_figure(spring, present, region), use_container_width=True, config={"displayModeBar": False})
-
-with right:
-    st.subheader("By observation site" + ("" if region == ALL else f" · {region}"), anchor=False)
-    site_trends = load_site_trends(spring)
-    show_region_map(site_map_figure(site_trends, region))
-    st.caption(
-        f"Each dot is a flower observation site."
-    )
+    st.markdown(stripes_footer_html(), unsafe_allow_html=True)
 
 # ---- Handoff to page 2 -------------------------------------------------------
 st.markdown(next_page_html(dt, region), unsafe_allow_html=True)
-page_links([(NEXT_PAGE, "Next: the Plant clock →")])
+page_links([(NEXT_PAGE, "Next: Plant clock")])

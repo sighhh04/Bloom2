@@ -76,7 +76,7 @@ HOVER_SIZE = 14
 MAP_HEIGHT = 645                     # map: height in pixels
 STRIP_ROW_HEIGHT = 142               # "every region" chart: height of each region's row, title included
 FADED_STRIP_OPACITY = 0.3            # "every region" chart: the strips of regions that aren't selected
-MAP_PADDING_DEG = 0.6                # map: margin (in degrees) around the region it opens on
+MAP_PADDING_DEG = 2.2                # map: margin (in degrees) around the region it opens on
 MAP_DEFAULT_ZOOM = 1.344             # map: 20% closer than the previous 1.12 default
 MAX_ZOOM = 8                         # map: how far the user can zoom in, relative to the opening view
 # (Zooming out stops when all four regions fill the map; see region_map/index.html.)

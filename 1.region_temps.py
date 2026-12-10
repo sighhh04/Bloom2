@@ -432,20 +432,7 @@ def all_regions_figure(spring: pd.DataFrame, regions: list[str], selected: str =
             ),
             row=i + 1, col=1,
         )
-        # if r == selected:
-        #     axis = "" if i == 0 else str(i + 1)
-        #     fig.add_shape(
-        #         type="rect", xref=f"x{axis} domain", yref=f"y{axis} domain",
-        #         x0=-0.006, x1=1.006, y0=-0.04, y1=1.04,
-        #         line=dict(color=HIGHLIGHT_LINE, width=2.5), fillcolor="rgba(0,0,0,0)",
-        #     )
-        if r == selected:
-            axis = "" if i == 0 else str(i + 1)
-            fig.add_shape(
-                type="rect", xref=f"x{axis} domain", yref=f"y{axis} domain",
-                x0=-0.014, x1=-0.007, y0=0, y1=1,
-                line=dict(width=0), fillcolor=HIGHLIGHT_LINE,
-            )
+        
     # Titles sit at the left edge, just above each strip
     for ann in fig.layout.annotations:
         ann.update(font=dict(size=13), x=0, xanchor="left")

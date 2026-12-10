@@ -24,6 +24,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from available_select import available_select
+
 # --------------------------------------------------------------------------
 # Settings — keep these the same as pages 1 and 2
 # --------------------------------------------------------------------------
@@ -266,12 +268,6 @@ PAGE_CSS = """
 
 .eq-value { font-size: 1.65rem; font-weight: 700; line-height: 1.25; color: #16201B; margin: 4px 0; }
 .eq-card.result .eq-value { color: #1F5F3A; }
-/* Species dropdown: show every option at once, no scrolling inside the list.
-   Newer Streamlit caps the list with max-height; older versions give it a fixed 300px height. */
-body [data-testid="stSelectboxVirtualDropdown"] [role="listbox"] { max-height: none !important; }
-body [data-testid="stSelectboxVirtualDropdown"] div[style*="overflow"] { height: auto !important; max-height: none !important; }
-.st-key-species3 [data-testid="stWidgetLabel"] p,
-.st-key-region3 [data-testid="stWidgetLabel"] p,
 .st-key-compare3 [data-testid="stWidgetLabel"] p { font-size: 1.2rem; }
 
 /* About the Data and Analysis expander */
@@ -364,16 +360,17 @@ def shift_over_time_figure(lines: list[dict]) -> go.Figure:
             text=f"<b>{ln['name']}</b> {end_text}", font=dict(size=12, color=INK),
             opacity=ln.get("label_opacity", 1),
         )
+    # Use equal ranges either side of zero so the baseline always stays centered.
     # Keep signed coordinates, but label the distance from zero on both sides.
     low = min(float(all_y.min()), 0.0)
     high = max(float(all_y.max()), max(placed, default=0.0), 0.0)
-    if high == low:
-        low, high = -0.5, 0.5
-    raw_step = (high - low) / 6
+    extent = max(abs(low), abs(high)) or 0.5
+    raw_step = 2 * extent / 6
     magnitude = 10 ** np.floor(np.log10(raw_step))
     step = next(s * magnitude for s in (1, 2, 2.5, 5, 10) if s * magnitude >= raw_step)
-    ticks = np.arange(np.floor(low / step), np.ceil(high / step) + 1) * step
-    padding = (high - low) * 0.06
+    tick_count = int(np.ceil(extent / step))
+    ticks = np.arange(-tick_count, tick_count + 1) * step
+    padding = 2 * extent * 0.06
     fig.update_layout(
         height=480, margin=dict(l=90, r=230, t=25, b=60), plot_bgcolor="white",
         hoverlabel=HOVER_LABEL, hovermode="closest",
@@ -486,19 +483,50 @@ regions_present = [r for r in REGIONS if r in set(spring["Region"])]
 shared = st.session_state.get(SHARED_REGION, ALL)
 st.session_state["region3"] = shared if shared in [ALL] + regions_present else ALL
 
+# Use the same data requirements as the equation to disable unavailable pairs.
+region_options = [ALL] + regions_present
+warming_by_region = {r: delta_t(spring, r) for r in region_options}
+estimates = {
+    (s, r): sensitivity(species_rows(in_region(data, r), s))
+    for s in species_options for r in region_options
+}
+
+
+def estimate_available(s: str, r: str) -> bool:
+    return estimates.get((s, r)) is not None and np.isfinite(warming_by_region[r][0])
+
+
+species, region = st.session_state["species3"], st.session_state["region3"]
+if not estimate_available(species, region):
+    # A selection carried over from another page may not meet this page's requirements.
+    species = st.session_state["species3"] = ALL_SPECIES
+    st.session_state[SHARED_SPECIES] = species
+
+
+def _keep_available_choice(component_key: str, shared_key: str, allowed: list[str]) -> None:
+    choice = st.session_state[component_key].get("value")
+    if choice in allowed:
+        st.session_state[shared_key] = choice
+
+
+allowed_species = [s for s in species_options if estimate_available(s, region)]
+allowed_regions = [r for r in region_options if estimate_available(species, r)]
+
 # Reserve the equation above the filters, then fill it with their selected values.
 equation_slot = st.empty()
 st.space("small")
 filter_col, chart_col = st.columns([1.5, 10], gap="medium")
 with filter_col:
     st.subheader("Filters", anchor=False)
-    species = st.selectbox(
-        "Species", species_options, format_func=labels.get, key="species3",
-        on_change=_keep_a_choice, args=("species3", species_options[0], SHARED_SPECIES),
+    available_select(
+        "Species", [dict(value=s, label=labels[s], disabled=s not in allowed_species)
+                    for s in species_options], species, key="species_filter3",
+        on_change=lambda: _keep_available_choice("species_filter3", SHARED_SPECIES, allowed_species),
     )
-    region = st.selectbox(
-        "Region", [ALL] + regions_present, key="region3",
-        on_change=_keep_a_choice, args=("region3", ALL, SHARED_REGION),
+    available_select(
+        "Region", [dict(value=r, label=r, disabled=r not in allowed_regions)
+                   for r in region_options], region, key="region_filter3",
+        on_change=lambda: _keep_available_choice("region_filter3", SHARED_REGION, allowed_regions),
     )
     if "compare3" not in st.session_state:
         st.session_state["compare3"] = "regions"
@@ -511,8 +539,8 @@ st.session_state[SHARED_SPECIES] = species
 st.session_state[SHARED_REGION] = region
 
 # Regional warming and sensitivity for the comparison charts.
-dt, dt_sites = delta_t(spring, region)
-res = sensitivity(species_rows(in_region(data, region), species))
+dt, dt_sites = warming_by_region[region]
+res = estimates[species, region]
 equation_slot.markdown(
     equation_html(dt, dt_sites, res, bloom_shift(dt, res), region, labels[species]),
     unsafe_allow_html=True,

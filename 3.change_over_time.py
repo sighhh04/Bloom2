@@ -299,7 +299,12 @@ PAGE_CSS = """
 
 .eq-value { font-size: 1.65rem; font-weight: 700; line-height: 1.25; color: #16201B; margin: 4px 0; }
 .eq-card.result .eq-value { color: #1F5F3A; }
-.st-key-compare3 [data-testid="stWidgetLabel"] p { font-size: 1.2rem; }
+.st-key-bloom-filters { gap: 0.6rem !important; }
+.st-key-bloom-filters .filters-head {
+    font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: #5B6660; margin-bottom: 0.6rem;
+}
+.st-key-compare3 [data-testid="stWidgetLabel"] p { font-size: 0.95rem; font-weight: 600; }
 
 /* About the Data and Analysis expander */
 div[data-testid="stExpander"] summary p {
@@ -327,7 +332,10 @@ def equation_html(dt: float, dt_sites: int, res: dict | None, shift: dict | None
                   region: str, species_label: str) -> str:
     """The intro page's equation cards, filled with the selected estimates."""
     where = "the four regions" if region == ALL else f"the {region}"
-    sens_v = "n/a" if res is None else f"{res['days_per_F']:.2f} days earlier per +1 °F"
+    temp_v = ("0.00 °F (no change)" if round(dt, 2) == 0 else
+              f"{abs(dt):.2f} °F {'warmer' if dt > 0 else 'cooler'}")
+    temp_title = "Spring Cooling" if round(dt, 2) < 0 else "Spring Warming"
+    sens_v = "n/a" if res is None else f"{days_text(res['days_per_F'])} per 1 °F warmer"
     sens_cap = (f"Not enough {species_label.lower()} sites in {where}" if res is None
                 else f"{species_label} in {where}")
     if shift is None:
@@ -343,7 +351,7 @@ def equation_html(dt: float, dt_sites: int, res: dict | None, shift: dict | None
 
     return (
         '<div class="eq-big" role="group" aria-label="Spring warming times sensitivity approximates bloom shift">'
-        + card("🌡️", "PAGE 1", "Spring Warming", f"{signed(dt, 2)} °F",
+        + card("🌡️", "PAGE 1", temp_title, temp_v,
                f"Spring {FLOWER_LABEL} vs {BASELINE_LABEL}, {where}")
         + '<span class="eq-sym" aria-hidden="true">×</span>'
         + card("🌸", "PAGE 2", "Sensitivity", sens_v, sens_cap)
@@ -470,7 +478,7 @@ def page_links(links: list[tuple[str, str]]) -> None:
 st.set_page_config(page_title="Two Clocks · Bloom shift", layout="wide")
 st.markdown(PAGE_CSS, unsafe_allow_html=True)
 
-st.caption("STEP 3 · PUTTING THE CLOCKS TOGETHER")
+st.caption("STEP 3 · BLOOM SHIFTS")
 st.title("How Far Have Bloom Dates Shifted Across Species and Regions?")
 st.write(
     "Combine spring temperature change with bloom sensitivity to estimate "
@@ -546,9 +554,9 @@ allowed_regions = [r for r in region_options if estimate_available(species, r)]
 # Reserve the equation above the filters, then fill it with their selected values.
 equation_slot = st.empty()
 st.markdown("<div style='height: 0.75rem'></div>", unsafe_allow_html=True)
-filter_col, chart_col = st.columns([1.5, 10], gap="medium")
-with filter_col:
-    st.subheader("Filters", anchor=False)
+filter_col, chart_col = st.columns([2, 10], gap="medium")
+with filter_col.container(border=True, key="bloom-filters"):
+    st.markdown('<div class="filters-head">Filters</div>', unsafe_allow_html=True)
     available_select(
         "Species", [dict(value=s, label=labels[s], disabled=s not in allowed_species)
                     for s in species_options], species, key="species_filter3",
@@ -625,7 +633,7 @@ with st.expander("About the Data and Analysis"):
         f"""
         #### 1. Spring temperature change
         - **Temperature difference (ΔT):** For each site, we calculate the average March–June temperature during {FLOWER_LABEL} and compare it with that site's average during {BASELINE_LABEL}. These differences are then averaged across sites within each region.
-        - **Sites included:** We use sites with observations of the species included in this app, available baseline temperature data, and at least {MIN_FLOWER_YEARS} complete March–June temperature records during the averaging period.
+        - **Sites included:** We use sites with observations of the species included in this app, available benchmark temperature data, and at least {MIN_FLOWER_YEARS} complete March–June temperature records during the averaging period.
 
         #### 2. Bloom sensitivity
         - **Sensitivity estimate:** We estimate how many days bloom timing changes per 1°F warmer spring by comparing each site's yearly temperatures and first-bloom dates with its own averages. Each species at a site needs at least {MIN_YEARS_PER_SITE} paired years; an estimate requires at least {MIN_SITES_FOR_ESTIMATE} sites and 10 site-year observations.
@@ -637,7 +645,7 @@ with st.expander("About the Data and Analysis"):
         - **Reading the axis:** Below zero means earlier blooms; above zero means later blooms. Tick labels show the number of days in either direction.
 
         #### 4. What the estimates mean
-        These are modeled shifts, not directly measured changes since {BASELINE_LABEL}: the selected species lack bloom records from that baseline period in these regions. The calculation assumes the relationship between year-to-year temperature and bloom timing also applies to long-term warming. It does not establish that temperature alone causes the estimated shift.
+        These are modeled shifts, not directly measured changes since {BASELINE_LABEL}: the selected species lack bloom records from that benchmark period in these regions. The calculation assumes the relationship between year-to-year temperature and bloom timing also applies to long-term warming. It does not establish that temperature alone causes the estimated shift.
         """
     )
 

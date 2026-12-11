@@ -24,13 +24,44 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from available_select import available_select
+try:
+    from available_select import available_select
+except ImportError:
+    # available_select needs Streamlit's newer custom components (streamlit.components.v2, Streamlit 1.51+,
+    # which needs Python 3.10+). On older Streamlit, use this stand-in instead: the same call and the
+    # same results, built from a plain dropdown. Unavailable choices are grayed out and can't be clicked.
+    def available_select(label, options, value, key, on_change=None):
+        values = [o["value"] for o in options]
+        names = {o["value"]: o["label"] for o in options}
+        disabled = {o["value"] for o in options if o.get("disabled")}
+        box_key = f"{key}_box"
+        st.session_state[box_key] = value if value in values else values[0]
+
+        def _changed():
+            choice = st.session_state[box_key]
+            if choice in disabled:                    # picked with the keyboard: go back
+                st.session_state[box_key] = value
+                return
+            st.session_state[key] = {"value": choice}  # what the real component stores
+            if on_change:
+                on_change()
+
+        picked = st.selectbox(label, values, format_func=names.get, key=box_key, on_change=_changed)
+        # Gray out the unavailable choices while this dropdown is open (matched by their position)
+        rules = [
+            f'body:has(.st-key-{box_key} input[aria-expanded="true"]) [role="option"]:nth-child({k + 1})'
+            " { opacity: 0.35; pointer-events: none; cursor: default; }"
+            for k, v in enumerate(values) if v in disabled
+        ]
+        if rules:
+            st.markdown("<style>" + "\n".join(rules) + "</style>", unsafe_allow_html=True)
+        return picked
 
 # --------------------------------------------------------------------------
 # Settings — keep these the same as pages 1 and 2
 # --------------------------------------------------------------------------
 DATA_DIR = Path(__file__).resolve().parent / "Data"
-TEMPERATURE_CSV = DATA_DIR / "temperature_final_combined 2.csv"     # Name, Longitude, Latitude, Year, Month, tmin_F, tmean_F, tmax_F
+TEMPERATURE_CSV = DATA_DIR / "temperature_spring.csv.gz"
 FLOWERS_CSV = DATA_DIR / "combined_phenology_npn.csv"    # USA-NPN individual phenometrics download
 
 SPRING_MONTHS = [3, 4, 5, 6]         # March–June, the same "spring" as pages 1 and 2

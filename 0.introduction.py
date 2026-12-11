@@ -16,7 +16,7 @@ import streamlit as st
 # Settings — the same files and choices as the three pages
 # --------------------------------------------------------------------------
 DATA_DIR = Path(__file__).resolve().parent / "Data"
-TEMPERATURE_CSV = DATA_DIR / "temperature_final_combined 2.csv"     # PRISM monthly temperatures per site
+TEMPERATURE_CSV = DATA_DIR / "temperature_spring.csv.gz"
 FLOWERS_CSV = DATA_DIR / "combined_phenology_npn.csv"               # USA-NPN flowering records
 
 NEXT_PAGE = "1.region_temps.py"      # the "start" link (file name, in this folder)

@@ -23,7 +23,7 @@ import streamlit as st
 # Settings — change these to match your files
 # --------------------------------------------------------------------------
 DATA_DIR = Path(__file__).resolve().parent / "Data"
-TEMPERATURE_CSV = DATA_DIR / "temperature_final_combined 2.csv"     # Name, Longitude, Latitude, Year, Month, tmin_F, tmean_F, tmax_F
+TEMPERATURE_CSV = DATA_DIR / "temperature_spring.csv.gz"
 FLOWERS_CSV = DATA_DIR / "combined_phenology_npn.csv"    # USA-NPN individual phenometrics download
 
 SPRING_MONTHS = [3, 4, 5, 6]         # March–June, the same "spring" as page 1

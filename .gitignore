@@ -1,4 +1,5 @@
 __pycache__/
 *.py[cod]
 .DS_Store
-Data/
+Data/temperature_final_combined 2.csv
+.venv/

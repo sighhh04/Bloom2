@@ -97,7 +97,8 @@ TOP_CHART_HEIGHT = 560     # the scatter and the species chart: same height, so 
 TICK_FONT = dict(size=12, color=MUTED)
 HOVER_LABEL = dict(bgcolor="white", bordercolor="#9AA39E", font=dict(color=INK, size=13))
 # One fixed color per region (the same as page 3's "shift over time" lines)
-REGION_COLORS = {"Upper Midwest": "#2a78d6", "Ohio Valley": "#eb6834", "Northeast": "#1baf7a", "Southeast": "#eda100"}
+# Colorblind-safe: no red–green pair (checked for protan, deutan and tritan vision)
+REGION_COLORS = {"Upper Midwest": "#2a78d6", "Ohio Valley": "#e08a00", "Northeast": "#a64ca6", "Southeast": "#5bb8e8"}
 
 
 # --------------------------------------------------------------------------

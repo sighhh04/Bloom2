@@ -40,7 +40,8 @@ REGIONS = {
 }
 STATE_TO_REGION = {state: region for region, states in REGIONS.items() for state in states}
 # The same region colors as the other pages' charts
-REGION_COLORS = {"Upper Midwest": "#2a78d6", "Ohio Valley": "#eb6834", "Northeast": "#1baf7a", "Southeast": "#eda100"}
+# Colorblind-safe: no red–green pair (checked for protan, deutan and tritan vision)
+REGION_COLORS = {"Upper Midwest": "#2a78d6", "Ohio Valley": "#e08a00", "Northeast": "#a64ca6", "Southeast": "#5bb8e8"}
 # Where each region's name sits on the map (longitude, latitude)
 REGION_LABEL_AT = {"Upper Midwest": (-90.0, 45.6), "Ohio Valley": (-87.6, 37.9),
                    "Northeast": (-75.6, 42.4), "Southeast": (-83.4, 32.4)}

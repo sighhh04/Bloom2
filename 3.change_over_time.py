@@ -117,7 +117,8 @@ INK = "#16201B"
 HOVER_LABEL = dict(bgcolor="white", bordercolor="#9AA39E", font=dict(color=INK, size=13))
 RUNNING_YEARS = FLOWER_YEARS[1] - FLOWER_YEARS[0] + 1  # latest chart window matches the equation
 # "Shift over time" chart: one fixed color per region (colorblind-safe categorical order)
-REGION_COLORS = {"Upper Midwest": "#2a78d6", "Ohio Valley": "#eb6834", "Northeast": "#1baf7a", "Southeast": "#eda100"}
+# Colorblind-safe: no red–green pair (checked for protan, deutan and tritan vision)
+REGION_COLORS = {"Upper Midwest": "#2a78d6", "Ohio Valley": "#e08a00", "Northeast": "#a64ca6", "Southeast": "#5bb8e8"}
 
 
 # --------------------------------------------------------------------------
